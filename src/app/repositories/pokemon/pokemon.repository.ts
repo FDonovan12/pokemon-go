@@ -57,8 +57,6 @@ export class PokemonRepository {
         },
         defaultValue: [] as Base[],
     });
-    differentForm = createLookup(this.allDifferentFormPokemonsSetting.value, (p) => p.slug);
-
     allMega: Signal<MegaBase[]> = computed(() =>
         this.differentForm
             .getAll()
@@ -70,6 +68,11 @@ export class PokemonRepository {
                 })),
             ),
     );
+    allDifferentPokemonsForPVPSetting = computed(() =>
+        this.allDifferentFormPokemonsSetting.value().concat(this.allMega()),
+    );
+    differentForm = createLookup(this.allDifferentFormPokemonsSetting.value, (p) => p.slug);
+    allDifferentPokemonsForPVP = createLookup(this.allDifferentPokemonsForPVPSetting, (p) => p.slug);
 
     baseFormPokemonsSetting = resource({
         params: () => this.pokemonsSetting.value(),
@@ -116,7 +119,7 @@ export class PokemonRepository {
         );
     }
     availabilityBySlug = computeByKey(
-        this.allDifferentFormPokemonsSetting.value,
+        this.allDifferentPokemonsForPVPSetting,
         (p) => p.slug,
         (p) => this.getPokemonLeagueAvailability(p),
     );

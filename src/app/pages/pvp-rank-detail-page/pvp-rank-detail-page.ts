@@ -77,7 +77,9 @@ export class PvpRankDetailPage {
 
     protected expandable = createExpandableSet<string>();
 
-    pokemon: Signal<Base | undefined> = computed(() => this._pokemonRepository.differentForm.get(this.slug()));
+    pokemon: Signal<Base | undefined> = computed(() =>
+        this._pokemonRepository.allDifferentPokemonsForPVP.get(this.slug()),
+    );
 
     rankPVP: ResourceRef<AllRankPVP | undefined> = resource({
         params: () => this.slug(),

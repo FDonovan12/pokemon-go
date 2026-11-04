@@ -55,7 +55,7 @@ export interface Base {
 export interface Mega {
     name: NamePokemon;
     slug: PokemonSlug;
-    stats?: Stats;
+    stats: Stats;
     image: string;
     types: TypePokemon[];
     hasLevel4: boolean;

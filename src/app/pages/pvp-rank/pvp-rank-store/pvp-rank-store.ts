@@ -66,7 +66,7 @@ export const PVPRankStore = signalStore(
     withProps((store) => ({
         limitFilterGeneral: localStorageSignal('LIMIT_FILTER_GENERAL_PVP_KEY', 1000),
         limitFilterPokemon: localStorageSignal('LIMIT_FILTER_POKEMON_PVP_KEY', 20),
-        _pokemonsResource: store._pokemonRepository.allDifferentFormPokemonsSetting,
+        _pokemonsResource: store._pokemonRepository.allDifferentPokemonsForPVPSetting,
     })),
     withProps((store) => ({
         _filteredResource: resource({
@@ -85,14 +85,14 @@ export const PVPRankStore = signalStore(
         }),
     })),
     withComputed((store) => ({
-        isLoading: computed(() => store._pokemonsResource.isLoading() || store._filteredResource.isLoading()),
+        isLoading: computed(() => /*store._pokemonsResource.isLoading() ||*/ store._filteredResource.isLoading()),
         filteredPokemons: computed(() => {
             if (!store._filteredResource.isLoading()) {
                 return store._filteredResource.value() ?? [];
             }
             return store.resultSelected();
         }),
-        _subEvolutionsMap: computed(() => buildSubEvolutionsMap(store._pokemonsResource.value())),
+        _subEvolutionsMap: computed(() => buildSubEvolutionsMap(store._pokemonsResource())),
         isPokemonsAvaible: computed(() => {
             return new Map(
                 store
@@ -526,7 +526,7 @@ export const PVPRankStore = signalStore(
     withHooks((store) => ({
         onInit() {
             effect(() => {
-                const pokemons = store._pokemonsResource.value();
+                const pokemons = store._pokemonsResource();
                 if (pokemons) patchState(store, { _allPokemons: pokemons });
             });
 
