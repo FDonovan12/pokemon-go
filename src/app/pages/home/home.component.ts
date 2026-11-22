@@ -1,6 +1,5 @@
 import { CdkDrag, CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
-import { HttpClient } from '@angular/common/http';
-import { Component, computed, inject, signal, Signal, ViewChild } from '@angular/core';
+import { Component, computed, inject, signal, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { PokemonInterface } from '@entities/pokemon';
@@ -11,11 +10,8 @@ import {
     FilterListItemResolved,
 } from '@repositories/filters-repository';
 import { FiltersFacade } from '@repositories/filters-repository/filters.facade';
-import { PokemonRepository } from '@repositories/pokemon/pokemon.repository';
 import { ClipboardService } from '@services/clipboard-service/clipboard-service';
 import { ToastService } from '@shared/features/toast/toast.service';
-import { EventPokemon } from '../../entities/event';
-import { EventRepository } from '../../repositories/event/event.repository';
 import { ListPokemonPageStore } from '../list-pokemon-page/list-store/list-pokemon-page.store';
 import { AddFilterPage } from './add-filter/add-filter.page';
 
@@ -29,9 +25,6 @@ import { AddFilterPage } from './add-filter/add-filter.page';
 })
 export class HomeComponent {
     private readonly _router: Router = inject(Router);
-    private readonly httpClient = inject(HttpClient);
-    private readonly getAllService = inject(PokemonRepository);
-    private readonly bddEvent = inject(EventRepository);
     protected readonly filtersFacade = inject(FiltersFacade);
     protected readonly keepStore = inject(ListPokemonPageStore);
     private readonly clipboardService = inject(ClipboardService);
@@ -46,38 +39,6 @@ export class HomeComponent {
         if (!pokemon) return '';
         return typeof pokemon === 'string' ? pokemon : pokemon.name;
     }
-    pokemonsList = this.getAllService.pokemonIndex;
-
-    private readonly pokemons = this.getAllService.pokemonIndex.byName;
-
-    pastDays: Signal<number> = signal(10);
-
-    pastEvents: Signal<EventPokemon[]> = computed(() =>
-        this.bddEvent
-            .getAllEventsPokemon()
-            .filter(
-                (event) =>
-                    new Date(Date.now() - this.pastDays() * 86400000) <= event.endAt && event.endAt <= new Date(),
-            )
-            .slice()
-            .sort((a, b) => (a.startAt <= b.startAt ? -1 : 1)),
-    );
-
-    currentEvents: Signal<EventPokemon[]> = computed(() =>
-        this.bddEvent
-            .getAllEventsPokemon()
-            .filter((event) => new Date() <= event.endAt && new Date() >= event.startAt)
-            .slice()
-            .sort((a, b) => (a.startAt <= b.startAt ? -1 : 1)),
-    );
-
-    futureEvents: Signal<EventPokemon[]> = computed(() =>
-        this.bddEvent
-            .getAllEventsPokemon()
-            .filter((event) => new Date() <= event.startAt)
-            .slice()
-            .sort((a, b) => (a.startAt <= b.startAt ? -1 : 1)),
-    );
 
     filters = this.filtersFacade.getFiltersResolved();
     readonly emptyDropListData: unknown[] = [];
@@ -187,27 +148,5 @@ export class HomeComponent {
     onFolderHeaderDrop(event: CdkDragDrop<unknown[]>, folderId: string): void {
         const movedFilter = event.item.data as FilterItemResolved;
         this.filtersFacade.moveFilter(movedFilter.id, folderId, 0);
-    }
-
-    public getData() {
-        this.httpClient.get('https://pokebuildapi.fr/api/v1/pokemon').subscribe((data: any) => {
-            const test = data.map((pokemon: any) => {
-                return {
-                    id: pokemon.id,
-                    name: pokemon.name,
-                    image: pokemon.image,
-                    sprite: pokemon.sprite,
-                    slug: pokemon.slug,
-                    type: pokemon.apiTypes.map((type: any) => type.name),
-                };
-            });
-            const pokemonMap = test.reduce(
-                (acc: any, pokemon: any) => {
-                    acc[pokemon.slug] = pokemon;
-                    return acc;
-                },
-                {} as Record<string, (typeof test)[number]>,
-            );
-        });
     }
 }

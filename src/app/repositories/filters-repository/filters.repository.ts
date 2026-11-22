@@ -108,12 +108,14 @@ export class FiltersRepository {
 
     updateFilter(filter: FilterItem): void {
         const currentFilters = this.userFiltersSignal();
-        const afterUpdate = currentFilters.map((f) => {
-            if (f.id === filter.id) {
-                return filter;
-            } else {
-                return f;
+        const afterUpdate = currentFilters.map((item) => {
+            if (item.type === 'folder') {
+                return {
+                    ...item,
+                    children: item.children.map((child) => (child.id === filter.id ? filter : child)),
+                };
             }
+            return item.id === filter.id ? filter : item;
         });
         this.userFiltersSignal.set(afterUpdate);
         this.saveFilters();
@@ -121,14 +123,34 @@ export class FiltersRepository {
 
     removeFilter(filter: FilterItemResolved | FilterItem): void {
         const currentFilters = this.userFiltersSignal();
-        const updatedFilters = currentFilters.filter((f) => f.id !== filter.id);
+        const updatedFilters = currentFilters
+            .filter((item) => item.id !== filter.id)
+            .map((item) => {
+                if (item.type === 'folder') {
+                    return {
+                        ...item,
+                        children: item.children.filter((child) => child.id !== filter.id),
+                    };
+                }
+                return item;
+            });
         this.userFiltersSignal.set(updatedFilters);
         this.saveFilters();
     }
 
     removeFilterByLabel(label: string): void {
         const currentFilters = this.userFiltersSignal();
-        const updatedFilters = currentFilters.filter((filter) => filter.label !== label);
+        const updatedFilters = currentFilters
+            .filter((item) => item.type === 'folder' || item.label !== label)
+            .map((item) => {
+                if (item.type === 'folder') {
+                    return {
+                        ...item,
+                        children: item.children.filter((child) => child.label !== label),
+                    };
+                }
+                return item;
+            });
         this.userFiltersSignal.set(updatedFilters);
         this.saveFilters();
     }
