@@ -1,6 +1,6 @@
 import { httpResource, HttpResourceRef } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Brand, TypePokemon } from '@entities/pokemon';
+import { Brand, Names, TypePokemon } from '@entities/pokemon';
 import { createLookup } from '@shared/utils/create-lookup';
 
 export type FastMovePokemon = Brand<string, 'FastMovePokemon'>;
@@ -13,7 +13,7 @@ export interface FastMove {
     durationMs: number;
     energyDelta: number;
     vfxName: string;
-    names: { fr: string };
+    names: Names;
 }
 export interface CinematicMove {
     id: string;
@@ -23,7 +23,7 @@ export interface CinematicMove {
     durationMs: number;
     energyDelta: number;
     vfxName: string;
-    names: { fr: string };
+    names: Names;
 }
 
 @Injectable({

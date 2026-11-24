@@ -1,6 +1,7 @@
 import { computed, inject, Injectable } from '@angular/core';
 import { LabelEntry } from '@entities/label';
-import { Base, PokemonFamily } from '@entities/pokemon';
+import { Base, PokemonFamily, PokemonId } from '@entities/pokemon';
+import { PokemonDynamaxRepository } from '@repositories/pokemon/pokemon-dynamax';
 import { PokemonRepository } from '@repositories/pokemon/pokemon.repository';
 
 interface InternalListDef {
@@ -88,6 +89,7 @@ const not = (matcher: (pokemon: Base) => boolean) => (pokemon: Base) => !matcher
 @Injectable({ providedIn: 'root' })
 export class InternalListPokemonRepository {
     private readonly _pokemonRepository: PokemonRepository = inject(PokemonRepository);
+    private readonly _pokemonDynamaxRepository: PokemonDynamaxRepository = inject(PokemonDynamaxRepository);
 
     private readonly internalLists: InternalListDef[] = [
         {
@@ -197,10 +199,23 @@ export class InternalListPokemonRepository {
                 () => this._pokemonSource(),
             ),
         },
+        {
+            label: 'Dynamax',
+            slug: hash('internal_dynamax'),
+            aliases: ['dynamax'],
+            matches: byLineageOf(
+                (pokemon) => this._pokemonSourceDynamaxName().includes(pokemon.pokemonId),
+                () => this._pokemonSource(),
+            ),
+        },
     ];
 
     private readonly _pokemonSource = computed<Base[]>(() => {
-        return this._pokemonRepository.allDifferentFormPokemonsSetting.value();
+        return this._pokemonRepository.baseFormPokemonsSetting.value();
+    });
+
+    private readonly _pokemonSourceDynamaxName = computed<PokemonId[]>(() => {
+        return this._pokemonDynamaxRepository.finalDynamax().map((pokemon) => pokemon.pokemon.pokemonId);
     });
 
     getInternalLists(): LabelEntry[] {

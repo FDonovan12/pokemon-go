@@ -47,6 +47,7 @@ export interface Base {
     isMythical: boolean;
     isUltraBeast: boolean;
     form: string;
+    isCostume: boolean;
     encounter: Encounter;
     mega?: Mega[];
     parentPokemonId?: PokemonId;
@@ -70,6 +71,11 @@ export interface MegaAttack {
     durationMs: number;
     energyDelta: number;
     vfxName: string;
+    names: Names;
+}
+
+export interface Names {
+    fr: string;
 }
 
 export function oldSlugToNew(slug: OldPokemonSlug | PokemonSlug): PokemonSlug {
@@ -111,7 +117,7 @@ export interface PokemonInterface {
     family: PokemonFamily;
 }
 export type DynamaxApiEntry = {
-    pokemonId: string;
+    pokemonId: PokemonId;
     name: NamePokemon;
     slug: PokemonSlug;
     dexNumber: number;
