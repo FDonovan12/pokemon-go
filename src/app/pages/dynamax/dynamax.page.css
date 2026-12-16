@@ -60,3 +60,6 @@
     background: #facc15;
     color: black;
 }
+.fast-badge--pokemon {
+    background: #fb923c; /* orange : 0,5 s existe mais pas de ce type */
+}

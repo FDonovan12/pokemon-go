@@ -9,6 +9,8 @@ import { localStorageSignal } from '@shared/utils/utils';
 
 export type ViewMode = 'attack' | 'defense';
 
+export type HalfSecondKind = 'none' | 'type' | 'pokemon';
+
 export type ResultCell = {
     dynamax: Dynamax;
     value: number; // damage (attack) or tankiness (defense)
@@ -17,7 +19,7 @@ export type ResultCell = {
     isFavorable: boolean;
     isSelected?: boolean;
     isBadComparedToSelected?: boolean;
-    isHalfSecond: boolean;
+    halfSecond: HalfSecondKind;
 };
 
 const SEARCH_MIN_LENGTH = 3;
@@ -47,7 +49,9 @@ export const DynamaxStore = signalStore(
     { providedIn: 'root' },
     withProps(() => ({
         _manuallyAddedDynamax: localStorageSignal('MANUALLY_ADDED_DYNAMAX_KEY', [] as Dynamax[], (list) =>
-            list.filter((raw) => raw.pokemon.quickMoves).map((raw) => new Dynamax(raw.pokemon, raw.isManual)),
+            list
+                .filter((raw) => raw.pokemon.quickMoves && raw.pokemon.dynamaxMove.every((move) => move.movementId))
+                .map((raw) => new Dynamax(raw.pokemon, raw.isManual)),
         ),
         _typeEffectivenessService: inject(TypeEffectivenessService),
         _toastService: inject(ToastService),
@@ -82,16 +86,19 @@ export const DynamaxStore = signalStore(
                         );
                         const isStab = dynamax.pokemon.types.includes(typeAttack);
                         const value = dynamax.attack * typeAffinity * dynamax.damageAttack * (isStab ? 1.2 : 1);
-                        const isHalfSecond = Object.values(dynamax.pokemon.quickMoves)
-                            .filter((fastMove) => fastMove.pokemonType === typeAttack) // TODO add gigamax filter
-                            .some((fastMove) => fastMove.durationMs <= 500);
+                        const halfSecond: HalfSecondKind = dynamax.isHalfSecond(typeAttack)
+                            ? 'type'
+                            : dynamax.isHalfSecond() && dynamax.hasPokemonBasedMove
+                              ? 'pokemon'
+                              : 'none';
+
                         cells.push({
                             dynamax,
                             value,
                             type: typeAttack,
                             isStab,
                             isFavorable: typeAffinity > 1,
-                            isHalfSecond,
+                            halfSecond,
                         });
                     });
                 });
@@ -111,16 +118,13 @@ export const DynamaxStore = signalStore(
                             first,
                             second ?? first,
                         );
-                        const isHalfSecond = Object.values(dynamax.pokemon.quickMoves).some(
-                            (fastMove) => fastMove.durationMs <= 500,
-                        );
                         return {
                             dynamax,
                             value: (dynamax.defense * dynamax.stamina) / typeAffinity,
                             type: typeReceived,
                             isStab: false,
                             isFavorable: typeAffinity < 1,
-                            isHalfSecond,
+                            halfSecond: dynamax.isHalfSecond() ? 'type' : 'none',
                         };
                     })
                     .sortDesc('value'),

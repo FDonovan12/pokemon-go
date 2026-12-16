@@ -106,12 +106,19 @@
                         [class.badDynamax]="cell.isBadComparedToSelected"
                         [class.unreleased]="!cell.dynamax.isRelease"
                     >
-                        @if (cell.isHalfSecond) {
+                        @if (cell.halfSecond === 'type') {
                             <span
                                 class="fast-badge"
-                                title="Attaque rapide à 0,5 s"
+                                title="Attaque rapide à 0,5 s de ce type"
                             >
                                 ⚡
+                            </span>
+                        } @else if (cell.halfSecond === 'pokemon') {
+                            <span
+                                class="fast-badge fast-badge--pokemon"
+                                title="Attaque rapide à 0,5 s, mais d'un autre type (attaque Dynamax liée au Pokémon)"
+                            >
+                                ⚡?
                             </span>
                         }
                         @if (cell.dynamax.isManual) {

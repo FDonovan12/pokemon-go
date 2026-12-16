@@ -162,10 +162,13 @@ export const allTypes = [
 export type TypePokemon = (typeof allTypes)[number];
 
 export type DynamaxMove = {
+    movementId: `VN_BM_${number}`;
     pokemonType: TypePokemon;
     powerLevels?: number[];
 };
 
+const TYPE_MOVE_MAX_ID = 18; // les attaques Dynamax génériques par type ont un id <= 18
+const HALF_SECOND_MS = 500;
 export class Dynamax {
     pokemon: DynamaxApiEntry;
     stats: { baseAttack: number; baseDefense: number; baseStamina: number };
@@ -199,6 +202,16 @@ export class Dynamax {
         return this.dynamaxMoves[0]?.powerLevels?.[2] ?? 350;
     }
 
+    get hasPokemonBasedMove(): boolean {
+        return this.dynamaxMoves.some((move) => +move.movementId.split('_')[2] > TYPE_MOVE_MAX_ID);
+    }
+
+    isHalfSecond(typeAttack?: TypePokemon): boolean {
+        return Object.values(this.pokemon.quickMoves).some(
+            (move) => move.durationMs <= HALF_SECOND_MS && (!typeAttack || move.pokemonType === typeAttack),
+        );
+    }
+
     static fromBase(base: Base, quickMove: FastMove[]): Dynamax {
         const entry: DynamaxApiEntry = {
             pokemonId: base.pokemonId,
@@ -217,6 +230,7 @@ export class Dynamax {
                 .unique()
                 .map((pokemonType) => ({
                     pokemonType,
+                    movementId: 'VN_BM_0', // TODO temporary id normally id depend on attackType
                     powerLevels: [250, 300, 350, 450], // puissance fixe : jamais Gigamax pour un ajout manuel
                 })),
             isReleased: false,
