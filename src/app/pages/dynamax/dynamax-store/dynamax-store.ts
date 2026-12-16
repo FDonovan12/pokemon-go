@@ -17,6 +17,7 @@ export type ResultCell = {
     isFavorable: boolean;
     isSelected?: boolean;
     isBadComparedToSelected?: boolean;
+    isHalfSecond: boolean;
 };
 
 const SEARCH_MIN_LENGTH = 3;
@@ -46,7 +47,7 @@ export const DynamaxStore = signalStore(
     { providedIn: 'root' },
     withProps(() => ({
         _manuallyAddedDynamax: localStorageSignal('MANUALLY_ADDED_DYNAMAX_KEY', [] as Dynamax[], (list) =>
-            list.map((raw) => new Dynamax(raw.pokemon, raw.isManual)),
+            list.filter((raw) => raw.pokemon.quickMoves).map((raw) => new Dynamax(raw.pokemon, raw.isManual)),
         ),
         _typeEffectivenessService: inject(TypeEffectivenessService),
         _toastService: inject(ToastService),
@@ -81,12 +82,16 @@ export const DynamaxStore = signalStore(
                         );
                         const isStab = dynamax.pokemon.types.includes(typeAttack);
                         const value = dynamax.attack * typeAffinity * dynamax.damageAttack * (isStab ? 1.2 : 1);
+                        const isHalfSecond = Object.values(dynamax.pokemon.quickMoves)
+                            .filter((fastMove) => fastMove.pokemonType === typeAttack) // TODO add gigamax filter
+                            .some((fastMove) => fastMove.durationMs <= 500);
                         cells.push({
                             dynamax,
                             value,
                             type: typeAttack,
                             isStab,
                             isFavorable: typeAffinity > 1,
+                            isHalfSecond,
                         });
                     });
                 });
@@ -106,12 +111,16 @@ export const DynamaxStore = signalStore(
                             first,
                             second ?? first,
                         );
+                        const isHalfSecond = Object.values(dynamax.pokemon.quickMoves).some(
+                            (fastMove) => fastMove.durationMs <= 500,
+                        );
                         return {
                             dynamax,
                             value: (dynamax.defense * dynamax.stamina) / typeAffinity,
                             type: typeReceived,
                             isStab: false,
                             isFavorable: typeAffinity < 1,
+                            isHalfSecond,
                         };
                     })
                     .sortDesc('value'),
@@ -243,7 +252,7 @@ export const DynamaxStore = signalStore(
                 return;
             }
 
-            const dynamax = Dynamax.fromBase(base, quickMoveTypes);
+            const dynamax = Dynamax.fromBase(base, moves);
             store._manuallyAddedDynamax.update((previous) => [...previous, dynamax]);
         },
         removeManualDynamax(slug: PokemonSlug) {

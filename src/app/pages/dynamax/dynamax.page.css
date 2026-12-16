@@ -48,3 +48,15 @@
     color: white;
     cursor: default;
 } */
+
+.fast-badge {
+    position: absolute;
+    top: -6px;
+    left: -6px;
+    font-size: 0.7rem;
+    line-height: 1;
+    padding: 2px 3px;
+    border-radius: 100vw;
+    background: #facc15;
+    color: black;
+}

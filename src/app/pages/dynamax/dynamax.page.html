@@ -106,6 +106,14 @@
                         [class.badDynamax]="cell.isBadComparedToSelected"
                         [class.unreleased]="!cell.dynamax.isRelease"
                     >
+                        @if (cell.isHalfSecond) {
+                            <span
+                                class="fast-badge"
+                                title="Attaque rapide à 0,5 s"
+                            >
+                                ⚡
+                            </span>
+                        }
                         @if (cell.dynamax.isManual) {
                             <button
                                 style="

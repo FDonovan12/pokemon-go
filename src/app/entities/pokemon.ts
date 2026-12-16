@@ -1,4 +1,4 @@
-import { CinematicMovePokemon, FastMovePokemon } from '@repositories/move/move.repository';
+import { CinematicMovePokemon, FastMove, FastMovePokemon } from '@repositories/move/move.repository';
 import { pokemonFamilyName } from '../bdd/family-pokemon-name';
 import { pokemonSlugs } from '../bdd/name-pokemon';
 
@@ -125,6 +125,7 @@ export type DynamaxApiEntry = {
     imageShiny: string;
     types: TypePokemon[];
     stats: { baseAttack: number; baseDefense: number; baseStamina: number };
+    quickMoves: { [key: string]: FastMove };
     dynamaxMove: DynamaxMove[];
     isReleased?: boolean;
     family: PokemonFamily;
@@ -198,7 +199,7 @@ export class Dynamax {
         return this.dynamaxMoves[0]?.powerLevels?.[2] ?? 350;
     }
 
-    static fromBase(base: Base, quickMoveTypes: TypePokemon[]): Dynamax {
+    static fromBase(base: Base, quickMove: FastMove[]): Dynamax {
         const entry: DynamaxApiEntry = {
             pokemonId: base.pokemonId,
             name: base.name,
@@ -207,13 +208,17 @@ export class Dynamax {
             image: base.image,
             imageShiny: base.imageShiny,
             types: base.types,
+            quickMoves: quickMove.toObject((fastMove) => fastMove.movementId),
             family: base.family,
             stats: base.stats,
             form: base.form,
-            dynamaxMove: quickMoveTypes.unique().map((pokemonType) => ({
-                pokemonType,
-                powerLevels: [250, 300, 350, 450], // puissance fixe : jamais Gigamax pour un ajout manuel
-            })),
+            dynamaxMove: quickMove
+                .map((fastMove) => fastMove.pokemonType)
+                .unique()
+                .map((pokemonType) => ({
+                    pokemonType,
+                    powerLevels: [250, 300, 350, 450], // puissance fixe : jamais Gigamax pour un ajout manuel
+                })),
             isReleased: false,
         };
         return new Dynamax(entry, true);
