@@ -15,3 +15,36 @@
     }
     background-color: pink;
 }
+
+/* .view-switch {
+    display: inline-flex;
+    justify-self: start;
+    padding: 3px;
+    gap: 2px;
+    border: 1px solid rgb(136, 136, 136);
+    border-radius: 100vw;
+    margin-block: 5px;
+}
+
+.view-switch button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0.35em 1em;
+    border-radius: 100vw;
+    cursor: pointer;
+    font: inherit;
+    transition:
+        background-color 0.15s,
+        color 0.15s;
+}
+
+.view-switch button:hover:not(.active) {
+    background: rgba(136, 136, 136, 0.2);
+}
+
+.view-switch button.active {
+    background: #3b82f6;
+    color: white;
+    cursor: default;
+} */

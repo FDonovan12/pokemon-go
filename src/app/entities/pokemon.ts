@@ -128,6 +128,7 @@ export type DynamaxApiEntry = {
     dynamaxMove: DynamaxMove[];
     isReleased?: boolean;
     family: PokemonFamily;
+    form: string;
 };
 export type PokemonData = PokemonInterface | Base;
 
@@ -182,6 +183,12 @@ export class Dynamax {
     get attack() {
         return this.pokemon.stats.baseAttack;
     }
+    get defense() {
+        return this.pokemon.stats.baseDefense;
+    }
+    get stamina() {
+        return this.pokemon.stats.baseStamina;
+    }
 
     get attackType(): TypePokemon[] {
         return this.dynamaxMoves.map((move) => move.pokemonType);
@@ -202,6 +209,7 @@ export class Dynamax {
             types: base.types,
             family: base.family,
             stats: base.stats,
+            form: base.form,
             dynamaxMove: quickMoveTypes.unique().map((pokemonType) => ({
                 pokemonType,
                 powerLevels: [250, 300, 350, 450], // puissance fixe : jamais Gigamax pour un ajout manuel

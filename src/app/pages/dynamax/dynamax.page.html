@@ -1,33 +1,68 @@
-<div>
-    <label for="">
-        <!-- prettier-ignore -->
-        <span>Recherche : </span>
-        <input
-            id="searchInput"
-            #searchInput
-            type="text"
-            [(ngModel)]="search"
-        />
-    </label>
-    <button (click)="dynamaxStore.setSearch('')">Reset</button>
+<div style="display: flex; justify-content: space-between">
+    <div
+        class="view-switch"
+        role="group"
+        aria-label="Mode d'affichage"
+    >
+        <button
+            type="button"
+            [disabled]="dynamaxStore.viewMode() === 'attack'"
+            [class.active]="dynamaxStore.viewMode() === 'attack'"
+            [attr.aria-pressed]="dynamaxStore.viewMode() === 'attack'"
+            (click)="dynamaxStore.setViewMode('attack')"
+        >
+            ⚔️ Attaque
+        </button>
+        <button
+            type="button"
+            [disabled]="dynamaxStore.viewMode() === 'defense'"
+            [class.active]="dynamaxStore.viewMode() === 'defense'"
+            [attr.aria-pressed]="dynamaxStore.viewMode() === 'defense'"
+            (click)="dynamaxStore.setViewMode('defense')"
+        >
+            🛡️ Défense
+        </button>
+    </div>
+    <div>
+        <label for="searchInput">
+            <!-- prettier-ignore -->
+            <span>Recherche : </span>
+            <input
+                id="searchInput"
+                #searchInput
+                type="text"
+                [(ngModel)]="search"
+            />
+        </label>
+        <button (click)="dynamaxStore.setSearch('')">Reset</button>
+    </div>
 </div>
 <app-pokemon-select
     (selected)="dynamaxStore.addManualDynamax($event)"
     [placeHolder]="'Ajouter un Pokemon'"
 ></app-pokemon-select>
-<div
-    style="display: grid; grid-template-columns: repeat(6, max-content); gap: 0.25em; place-self: center; max-width: 100%; overflow-x: auto"
-    class="full-width"
->
-    @for (type of typesList; track $index) {
-        <app-type
-            [type]="type"
-            [isSelected]="type === dynamaxStore.selectedType()"
-            (click)="dynamaxStore.selectType(type)"
-            style="cursor: pointer; font-size: min(2.3vw, 0.75rem)"
-        ></app-type>
-    }
-</div>
+@if (dynamaxStore.viewMode() === 'attack') {
+    <div
+        style="
+            display: grid;
+            grid-template-columns: repeat(6, max-content);
+            gap: 0.25em;
+            place-self: center;
+            max-width: 100%;
+            overflow-x: auto;
+        "
+        class="full-width"
+    >
+        @for (type of typesList; track $index) {
+            <app-type
+                [type]="type"
+                [isSelected]="type === dynamaxStore.selectedType()"
+                (click)="dynamaxStore.selectType(type)"
+                style="cursor: pointer; font-size: min(2.3vw, 0.75rem)"
+            ></app-type>
+        }
+    </div>
+}
 <div
     style="overflow-x: auto; max-width: 100%"
     class="full-width"
@@ -45,91 +80,70 @@
             "
         >
             <div style="display: flex; flex-direction: column">
-                @if (dynamaxStore.selectedType()) {
+                @if (dynamaxStore.viewMode() === 'attack' && dynamaxStore.selectedType()) {
                     <app-type
                         [type]="dynamaxStore.selectedType()!"
                         style="margin-inline: 3px; font-size: 0.75rem"
                     ></app-type>
                 }
-                @if (type !== dynamaxStore.selectedType()) {
+                @if (dynamaxStore.viewMode() === 'defense' || type !== dynamaxStore.selectedType()) {
                     <app-type
                         [type]="type"
                         style="margin-inline: 3px; font-size: 0.75rem"
                     ></app-type>
                 }
             </div>
-            @for (damage of dynamaxStore.searchPokemon()?.get(type); track $index) {
-                <div
-                    [style.margin.px]="5"
-                    (click)="dynamaxStore.selectPokemon(damage)"
-                    [class.selected]="damage.isSelected"
-                    [class.badDynamax]="damage.isBadComparedToSelected"
-                    [class.unreleased]="!damage.dynamax.isRelease"
-                >
-                    <div>
-                        <app-image-pokemon [pokemon]="damage.dynamax.pokemon"></app-image-pokemon>
-                    </div>
-                    <div>
-                        <app-type
-                            [type]="damage.typeAttack"
-                            style="font-size: 0.75rem"
-                        ></app-type>
-                    </div>
+            @for (section of dynamaxStore.sectionsByType().get(type); track $index) {
+                @if ($index === 1) {
+                    <div style="background-color: rgb(165, 165, 165); width: 1px; height: 100px; border-radius: 100vw"></div>
+                }
+                @for (cell of section; track $index) {
                     <div
-                        app-percent-color
-                        [value]="damage.damage"
-                        [maximumValue]="dynamaxStore.maxDamageFind()"
-                        [viewPercent]="true"
-                        [style.width.px]="60"
-                        [style.display]="'inline-block'"
-                    ></div>
-                </div>
-            }
-            <div style="background-color: rgb(165, 165, 165); width: 1px; height: 100px; border-radius: 100vw"></div>
-            @for (damage of dynamaxStore.finalAllDynamaxPokemonResultDamageBase().get(type); track $index) {
-                <div
-                    style="position: relative"
-                    [style.margin.px]="5"
-                    (click)="dynamaxStore.selectPokemon(damage)"
-                    [class.selected]="damage.isSelected"
-                    [class.badDynamax]="damage.isBadComparedToSelected"
-                    [class.unreleased]="!damage.dynamax.isRelease"
-                >
-                    @if (damage.dynamax.isManual) {
-                        <button
-                            style="
-                                position: absolute;
-                                top: -6px;
-                                right: -6px;
-                                border-radius: 50%;
-                                width: 18px;
-                                height: 18px;
-                                line-height: 1;
-                                padding: 0;
-                            "
-                            (click)="$event.stopPropagation(); dynamaxStore.removeManualDynamax(damage.dynamax.pokemon.slug)"
-                        >
-                            ×
-                        </button>
-                    }
-                    <div>
-                        <app-image-pokemon [pokemon]="damage.dynamax.pokemon"></app-image-pokemon>
+                        style="position: relative"
+                        [style.margin.px]="5"
+                        (click)="dynamaxStore.selectPokemon(cell)"
+                        [class.selected]="cell.isSelected"
+                        [class.badDynamax]="cell.isBadComparedToSelected"
+                        [class.unreleased]="!cell.dynamax.isRelease"
+                    >
+                        @if (cell.dynamax.isManual) {
+                            <button
+                                style="
+                                    position: absolute;
+                                    top: -6px;
+                                    right: -6px;
+                                    border-radius: 50%;
+                                    width: 18px;
+                                    height: 18px;
+                                    line-height: 1;
+                                    padding: 0;
+                                "
+                                (click)="$event.stopPropagation(); dynamaxStore.removeManualDynamax(cell.dynamax.pokemon.slug)"
+                            >
+                                ×
+                            </button>
+                        }
+                        <div>
+                            <app-image-pokemon [pokemon]="cell.dynamax.pokemon"></app-image-pokemon>
+                        </div>
+                        @if (dynamaxStore.viewMode() === 'attack') {
+                            <div>
+                                <app-type
+                                    [type]="cell.type"
+                                    style="font-size: 0.75rem"
+                                ></app-type>
+                            </div>
+                        }
+                        <div
+                            app-percent-color
+                            [value]="cell.value"
+                            [maximumValue]="dynamaxStore.maxValue()"
+                            [viewPercent]="true"
+                            [style.width.px]="60"
+                            [style.display]="'inline-block'"
+                        ></div>
                     </div>
-                    <div>
-                        <app-type
-                            [type]="damage.typeAttack"
-                            style="font-size: 0.75rem"
-                        ></app-type>
-                    </div>
-                    <div
-                        app-percent-color
-                        [value]="damage.damage"
-                        [maximumValue]="dynamaxStore.maxDamageFind()"
-                        [viewPercent]="true"
-                        [style.width.px]="60"
-                        [style.display]="'inline-block'"
-                    ></div>
-                </div>
+                }
             }
         </div>
     }

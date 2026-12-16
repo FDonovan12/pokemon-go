@@ -7,25 +7,39 @@ import { TypeEffectivenessService } from '@services/type-effectiveness-service/t
 import { ToastService } from '@shared/features/toast/toast.service';
 import { localStorageSignal } from '@shared/utils/utils';
 
-export type ResultDamage = {
+export type ViewMode = 'attack' | 'defense';
+
+export type ResultCell = {
     dynamax: Dynamax;
-    damage: number;
-    typeAttack: TypePokemon;
+    value: number; // damage (attack) or tankiness (defense)
+    type: TypePokemon; // attack type (attack) or received type (defense)
+    isStab: boolean;
+    isFavorable: boolean;
     isSelected?: boolean;
     isBadComparedToSelected?: boolean;
 };
 
-const resultDamageKey = (dynamax: Dynamax, typeAttack: TypePokemon) => `${dynamax.pokemon.dexNumber}-${typeAttack}`;
+const SEARCH_MIN_LENGTH = 3;
+
+// The mode is part of the key so a selection in attack mode doesn't show up in defense mode
+const cellKey = (mode: ViewMode, dynamax: Dynamax, type: TypePokemon) =>
+    mode === 'attack' ? `attack-${dynamax.pokemon.dexNumber}-${type}` : `defense-${dynamax.pokemon.dexNumber}`;
+
+const mapByType = <T>(fn: (type: TypePokemon) => T): Map<TypePokemon, T> =>
+    new Map(allTypes.map((type) => [type, fn(type)] as const));
+
 type State = {
     _selectedKeys: Set<string>;
     search: string;
     selectedType: TypePokemon | null;
+    viewMode: ViewMode;
 };
 
 const initialState: State = {
     _selectedKeys: new Set<string>(),
     search: '',
     selectedType: null,
+    viewMode: 'attack',
 };
 
 export const DynamaxStore = signalStore(
@@ -40,106 +54,152 @@ export const DynamaxStore = signalStore(
         _moveRepository: inject(MoveRepository),
     })),
     withState(initialState),
+
+    // Level 1: raw dynamax list
     withComputed((store) => ({
-        typeList: computed(() => [store.selectedType(), ...allTypes].compact().unique()),
-        // Donnée brute, purement dérivée de finalDynamax() — jamais mutée
-        _baseResultDamageByType: computed(() => {
-            const dynamaxList = [...store._pokemonDynamaxRepository.finalDynamax(), ...store._manuallyAddedDynamax()];
-            const map = new Map<TypePokemon, ResultDamage[]>();
-            if (dynamaxList.length === 0) return map;
-            allTypes.forEach((typeOpponent) => {
-                const list: ResultDamage[] = [];
-                dynamaxList.forEach((dynamax) => {
+        _dynamaxList: computed(() => [
+            ...store._pokemonDynamaxRepository.finalDynamax(),
+            ...store._manuallyAddedDynamax(),
+        ]),
+    })),
+
+    // Level 2: the two bases, the only mode-specific parts
+    withComputed((store) => ({
+        _damageByType: computed(() => {
+            const list = store._dynamaxList();
+            if (list.length === 0) return new Map<TypePokemon, ResultCell[]>();
+            const selectedType = store.selectedType();
+
+            return mapByType((typeOpponent) => {
+                const cells: ResultCell[] = [];
+                list.forEach((dynamax) => {
                     dynamax.attackType.forEach((typeAttack) => {
                         const typeAffinity = store._typeEffectivenessService.calculEffectivness(
                             typeAttack,
                             typeOpponent,
-                            store.selectedType() ?? typeOpponent,
+                            selectedType ?? typeOpponent,
                         );
-                        console.log(dynamax.pokemon);
-                        const stabMultiplier = dynamax.pokemon.types.includes(typeAttack) ? 1.2 : 1;
-                        const damage = dynamax.attack * typeAffinity * dynamax.damageAttack * stabMultiplier;
-                        list.push({ dynamax, damage, typeAttack });
+                        const isStab = dynamax.pokemon.types.includes(typeAttack);
+                        const value = dynamax.attack * typeAffinity * dynamax.damageAttack * (isStab ? 1.2 : 1);
+                        cells.push({
+                            dynamax,
+                            value,
+                            type: typeAttack,
+                            isStab,
+                            isFavorable: typeAffinity > 1,
+                        });
                     });
                 });
-                map.set(typeOpponent, list.sortDesc('damage'));
+                return cells.sortDesc('value');
             });
-            return map;
+        }),
+        _tankinessByType: computed(() => {
+            const list = store._dynamaxList();
+            if (list.length === 0) return new Map<TypePokemon, ResultCell[]>();
+
+            return mapByType((typeReceived) =>
+                list
+                    .map((dynamax): ResultCell => {
+                        const [first, second] = dynamax.pokemon.types;
+                        const typeAffinity = store._typeEffectivenessService.calculEffectivness(
+                            typeReceived,
+                            first,
+                            second ?? first,
+                        );
+                        return {
+                            dynamax,
+                            value: (dynamax.defense * dynamax.stamina) / typeAffinity,
+                            type: typeReceived,
+                            isStab: false,
+                            isFavorable: typeAffinity < 1,
+                        };
+                    })
+                    .sortDesc('value'),
+            );
         }),
     })),
+
+    // Level 3: base chosen by mode, columns chosen by mode
     withComputed((store) => ({
-        // Vue finale : injecte isSelected / isBadComparedToSelected sans muter la base
-        _allDynamaxPokemonResultDamageBase: computed(() => {
-            const base = store._baseResultDamageByType();
-            const selectedKeys = store._selectedKeys();
-            const map = new Map<TypePokemon, ResultDamage[]>();
+        _baseByType: computed(() => (store.viewMode() === 'attack' ? store._damageByType() : store._tankinessByType())),
+        // In attack mode the selected type comes first; in defense mode the columns are the 18 types
+        typeList: computed(() =>
+            store.viewMode() === 'attack' ? [store.selectedType(), ...allTypes].compact().unique() : [...allTypes],
+        ),
+    })),
 
-            let foundSelectedGlobally = false; // ajuste si "bad compared" doit être par type plutôt que global
+    // Level 4: selection and max, written once
+    withComputed((store) => ({
+        _baseWithSelection: computed(() => {
+            const base = store._baseByType();
+            const keys = store._selectedKeys();
+            const mode = store.viewMode();
 
-            base.forEach((list, type) => {
+            return mapByType((type) => {
                 let foundInType = false;
-                const mapped = list.map((rd) => {
-                    const isSelected = selectedKeys.has(resultDamageKey(rd.dynamax, rd.typeAttack));
+                return (base.get(type) ?? []).map((cell): ResultCell => {
+                    const isSelected = keys.has(cellKey(mode, cell.dynamax, cell.type));
+                    const isBadComparedToSelected = foundInType && !isSelected;
                     if (isSelected) foundInType = true;
-                    return { ...rd, isSelected, isBadComparedToSelected: foundInType };
+                    return { ...cell, isSelected, isBadComparedToSelected };
                 });
-                map.set(type, mapped);
             });
-            return map;
         }),
-        maxDamageFind: computed(() => {
+        // Lists are sorted in descending order, so the max of a list is its first element
+        maxValue: computed(() => {
             let max = 0;
-            store._baseResultDamageByType().forEach((list) => {
-                list.forEach((rd) => (max = Math.max(max, rd.damage)));
+            store._baseByType().forEach((list) => {
+                max = Math.max(max, list[0]?.value ?? 0);
             });
             return max;
         }),
     })),
+
+    // Level 5: filter and search
     withComputed((store) => ({
-        selectedPokemonArray: computed(() => {
-            const result: ResultDamage[] = [];
-            store._allDynamaxPokemonResultDamageBase().forEach((list) => {
-                list.forEach((rd) => rd.isSelected && result.push(rd));
+        selectedCells: computed(() => {
+            const result: ResultCell[] = [];
+            store._baseWithSelection().forEach((list) => {
+                list.forEach((cell) => {
+                    if (cell.isSelected) result.push(cell);
+                });
             });
             return result;
         }),
-        finalAllDynamaxPokemonResultDamageBase: computed(() => {
-            const breakPointPercent = store.selectedType() ? 0.25 : 0.5;
-            const maxDamage = store.maxDamageFind();
-            const map = new Map<TypePokemon, ResultDamage[]>();
-            allTypes.forEach((type) => {
-                const filtered =
-                    store
-                        ._allDynamaxPokemonResultDamageBase()
-                        .get(type)
-                        ?.filter((resultDamage) => {
-                            const isStab = resultDamage.dynamax.pokemon.types.includes(resultDamage.typeAttack);
-                            const isSuperEffective =
-                                store._typeEffectivenessService.calculEffectivness(
-                                    resultDamage.typeAttack,
-                                    type,
-                                    store.selectedType() ?? type,
-                                ) > 1;
-                            const doEnoughDamage = resultDamage.damage >= maxDamage * breakPointPercent;
-                            return (doEnoughDamage && (isStab || isSuperEffective)) || (isStab && isSuperEffective);
-                        }) ?? [];
-                map.set(type, filtered);
-            });
-            return map;
+        _finalResults: computed(() => {
+            const isAttack = store.viewMode() === 'attack';
+            const breakPointPercent = isAttack && store.selectedType() ? 0.25 : isAttack ? 0.5 : 0.3;
+            const breakPoint = store.maxValue() * breakPointPercent;
+            const base = store._baseWithSelection();
+
+            return mapByType((type) =>
+                (base.get(type) ?? []).filter((cell) => {
+                    const doEnoughValue = cell.value >= breakPoint;
+                    if (!isAttack) return doEnoughValue || cell.isFavorable;
+                    return (doEnoughValue && (cell.isStab || cell.isFavorable)) || (cell.isStab && cell.isFavorable);
+                }),
+            );
         }),
-        searchPokemon: computed((): Map<TypePokemon, ResultDamage[]> | undefined => {
-            if (store.search().length < 3) return;
-            const map = new Map<TypePokemon, ResultDamage[]>();
-            allTypes.forEach((type) => {
-                const list = store._allDynamaxPokemonResultDamageBase().get(type) ?? [];
-                map.set(
-                    type,
-                    list.filter((resultDamage) => resultDamage.dynamax.pokemon.name.slugifyIncludes(store.search())),
-                );
-            });
-            return map;
+        _searchResults: computed(() => {
+            const search = store.search();
+            const base = store._baseWithSelection();
+            return mapByType((type) =>
+                search.length < SEARCH_MIN_LENGTH
+                    ? []
+                    : (base.get(type) ?? []).filter((cell) => cell.dynamax.pokemon.name.slugifyIncludes(search)),
+            );
         }),
     })),
+
+    // Level 6: what the template iterates over: [search results, final results] per type
+    withComputed((store) => ({
+        sectionsByType: computed(() => {
+            const search = store._searchResults();
+            const final = store._finalResults();
+            return mapByType((type) => [search.get(type) ?? [], final.get(type) ?? []]);
+        }),
+    })),
+
     withMethods((store) => ({
         unselectAll() {
             patchState(store, { _selectedKeys: new Set<string>() });
@@ -147,24 +207,28 @@ export const DynamaxStore = signalStore(
         selectType(type: TypePokemon) {
             patchState(store, { selectedType: type });
         },
-        selectPokemon(selected: ResultDamage) {
-            const key = resultDamageKey(selected.dynamax, selected.typeAttack);
+        setViewMode(viewMode: ViewMode) {
+            patchState(store, { viewMode });
+        },
+        selectPokemon(selected: ResultCell) {
+            const key = cellKey(store.viewMode(), selected.dynamax, selected.type);
             const next = new Set(store._selectedKeys());
-            next.has(key) ? next.delete(key) : next.add(key);
+            if (next.has(key)) {
+                next.delete(key);
+            } else {
+                next.add(key);
+            }
             patchState(store, { _selectedKeys: next });
         },
         setSearch(value: string) {
             patchState(store, { search: value });
         },
         addManualDynamax(base: Base) {
-            const alreadyPresent = [
-                ...store._pokemonDynamaxRepository.finalDynamax(),
-                ...store._manuallyAddedDynamax(),
-            ].some((dynamax) => dynamax.pokemon.slug === base.slug);
+            const alreadyPresent = store._dynamaxList().some((dynamax) => dynamax.pokemon.slug === base.slug);
 
             if (alreadyPresent) {
                 store._toastService
-                    .prepare(`${base.name} est déjà dans la liste`, `Un pokemon Deja present ne peut pas etre rajouté.`)
+                    .prepare(`${base.name} est déjà dans la liste`, `Un Pokémon déjà présent ne peut pas être rajouté.`)
                     .showWarning();
                 return;
             }
