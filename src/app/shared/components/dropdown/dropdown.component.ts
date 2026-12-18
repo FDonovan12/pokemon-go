@@ -34,11 +34,8 @@ export class DropdownComponent<TValue, TItem> {
     }
 
     select(item: TItem) {
-        console.log(this.value(), typeof this.value());
-        console.log('select');
         this.selected.emit(item);
         this.isOpen.set(false);
-        console.log(this.isOpen());
     }
 
     close() {

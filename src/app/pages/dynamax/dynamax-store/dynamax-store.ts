@@ -35,19 +35,20 @@ type State = {
     _selectedKeys: Set<string>;
     search: string;
     selectedType: TypePokemon | null;
-    viewMode: ViewMode;
 };
 
 const initialState: State = {
     _selectedKeys: new Set<string>(),
     search: '',
     selectedType: null,
-    viewMode: 'attack',
 };
 
 export const DynamaxStore = signalStore(
     { providedIn: 'root' },
     withProps(() => ({
+        _storedViewMode: localStorageSignal<ViewMode>('DYNAMAX_VIEW_MODE_KEY', 'attack', (value) =>
+            value === 'defense' ? 'defense' : 'attack',
+        ),
         _manuallyAddedDynamax: localStorageSignal('MANUALLY_ADDED_DYNAMAX_KEY', [] as Dynamax[], (list) =>
             list
                 .filter((raw) => raw.pokemon.quickMoves && raw.pokemon.dynamaxMove.every((move) => move.movementId))
@@ -62,6 +63,7 @@ export const DynamaxStore = signalStore(
 
     // Level 1: raw dynamax list
     withComputed((store) => ({
+        viewMode: computed(() => store._storedViewMode()),
         _dynamaxList: computed(() => [
             ...store._pokemonDynamaxRepository.finalDynamax(),
             ...store._manuallyAddedDynamax(),
@@ -218,10 +220,10 @@ export const DynamaxStore = signalStore(
             patchState(store, { _selectedKeys: new Set<string>() });
         },
         selectType(type: TypePokemon) {
-            patchState(store, { selectedType: type });
+            patchState(store, { selectedType: type === store.selectedType() ? null : type });
         },
         setViewMode(viewMode: ViewMode) {
-            patchState(store, { viewMode });
+            store._storedViewMode.set(viewMode);
         },
         selectPokemon(selected: ResultCell) {
             const key = cellKey(store.viewMode(), selected.dynamax, selected.type);
