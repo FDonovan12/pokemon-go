@@ -1,8 +1,9 @@
-import { inject, Injectable, linkedSignal, resource, Signal } from '@angular/core';
+import { effect, inject, Injectable, resource, Signal, untracked } from '@angular/core';
 import { PokemonRepository } from '@repositories/pokemon/pokemon.repository';
 import { FilterService } from '@services/filter-service/filter-service';
 import { LocalStorageService } from '@services/local-storage-service/local-storage-service';
 import { SupabaseService } from '@services/supabase-service/supabase.service';
+import { localStorageSignal } from '@shared/utils/utils';
 import { FilterFolder, FilterItem, FilterItemResolved, FilterListItem } from './filter.model';
 
 export const FILTERS_STORAGE_KEY = 'user_filters';
@@ -79,7 +80,10 @@ export class FiltersRepository {
     ];
 
     constructor() {
-        this.loadFilters();
+        effect(() => {
+            // _userId est une string : le rafraîchissement de token Supabase ne relance rien
+            if (this.supabaseService.userId()) untracked(() => this.loadFilters());
+        });
     }
 
     private readonly _filtersResource = resource({
@@ -87,13 +91,14 @@ export class FiltersRepository {
         loader: async () => {
             const { data } = await this.supabaseService.client.from('user_data').select('filters').single();
             const filterList = (data?.filters as FilterListItem[]) ?? this.defaultFilters;
-            this.localStorageService.set(FILTERS_STORAGE_KEY, filterList);
             return filterList;
         },
         defaultValue: this.localStorageService.get<FilterListItem[]>(FILTERS_STORAGE_KEY, this.defaultFilters),
     });
     // private userFiltersSignal = signal<FilterItem[]>([]);
-    readonly userFiltersSignal = linkedSignal(() => this._filtersResource.value());
+    // readonly userFiltersSignal = linkedSignal(() => this._filtersResource.value());
+    // defaultFilters doit rester déclaré au-dessus de cette ligne
+    private readonly userFiltersSignal = localStorageSignal<FilterListItem[]>(FILTERS_STORAGE_KEY, this.defaultFilters);
 
     getFilters(): Signal<FilterListItem[]> {
         return this.userFiltersSignal.asReadonly();
@@ -300,26 +305,10 @@ export class FiltersRepository {
         if (this.supabaseService.isLoggedIn()) {
             const { data } = await this.supabaseService.client.from('user_data').select('filters').single();
             this.userFiltersSignal.set((data?.filters as FilterListItem[]) ?? this.defaultFilters);
-        } else {
-            this.userFiltersSignal.set(
-                this.localStorageService.get<FilterListItem[]>(FILTERS_STORAGE_KEY, this.defaultFilters),
-            );
         }
     }
 
-    // private readonly _filtersResource = resource({
-    //     params: () => (this.supabaseService.isLoggedIn() ? true : undefined),
-    //     loader: async () => {
-    //         const { data } = await this.supabaseService.client.from('user_data').select('filters').single();
-    //         const filters = (data?.filters as FilterItem[]) ?? this.defaultFilters;
-    //         this.localStorageService.set(FILTERS_STORAGE_KEY, filters); // sync local avec Supabase
-    //         return filters;
-    //     },
-    //     defaultValue: this.localStorageService.get<FilterItem[]>(FILTERS_STORAGE_KEY, this.defaultFilters),
-    // });
-
     private async saveFilters(): Promise<void> {
-        this.localStorageService.set(FILTERS_STORAGE_KEY, this.userFiltersSignal());
         if (this.supabaseService.isLoggedIn()) {
             const userId = this.supabaseService.getUserId();
             await this.supabaseService.client

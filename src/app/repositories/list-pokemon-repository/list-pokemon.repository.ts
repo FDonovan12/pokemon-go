@@ -1,127 +1,275 @@
-import { inject, Injectable } from '@angular/core';
+import { computed, inject, Injectable, linkedSignal, resource } from '@angular/core';
+import { toObservable } from '@angular/core/rxjs-interop';
 import { LabelEntry } from '@entities/label';
-import { Base, OldPokemonSlug, oldSlugToNew, PokemonSlug } from '@entities/pokemon';
+import { Base, oldSlugToNew, PokemonSlug } from '@entities/pokemon';
 import { PokemonRepository } from '@repositories/pokemon/pokemon.repository';
 import { LocalStorageService } from '@services/local-storage-service/local-storage-service';
 import { SupabaseService } from '@services/supabase-service/supabase.service';
+import { ToastService } from '@shared/features/toast/toast.service';
+import { filter, firstValueFrom } from 'rxjs';
 import { InternalListPokemonRepository } from './internal-list-pokemon.repository';
 
 const LOCAL_STORAGE_KEEP = { label: 'veut garder', slug: 'pokemon-want-keep' } as LabelEntry;
 export const LOCAL_STORAGE_KEEP_KEYS = 'pokemon-want-keep-keys';
+const PAGE_SIZE = 1000; // limite par défaut de Supabase par requête
+
+type ListsState = { keys: LabelEntry[]; slugsByList: Record<string, PokemonSlug[]> };
+type ListRef = LabelEntry | { slug: string };
+
 @Injectable({ providedIn: 'root' })
 export class ListPokemonRepository {
     private readonly _localStorageService = inject(LocalStorageService);
     private readonly _pokemonRepository = inject(PokemonRepository);
     private readonly _internalListPokemonRepository = inject(InternalListPokemonRepository);
     private readonly _supabaseService = inject(SupabaseService);
+    private readonly _toastService = inject(ToastService);
 
-    async getListKeys(): Promise<LabelEntry[]> {
-        if (this._supabaseService.isLoggedIn()) {
-            const { data } = await this._supabaseService.client.from('user_data').select('list_keys').single();
-            const keys = (data?.list_keys as LabelEntry[]) ?? [];
-            return keys.length === 0 ? [LOCAL_STORAGE_KEEP] : keys;
-        }
-        const stored = this._localStorageService.get(LOCAL_STORAGE_KEEP_KEYS, []);
-        return stored.length === 0 ? [LOCAL_STORAGE_KEEP] : stored;
+    // ---------- Chargement unique ----------
+
+    private readonly _source = resource({
+        params: () => (this._supabaseService.sessionReady() ? { userId: this._supabaseService.userId() } : undefined),
+        loader: ({ params }) => (params.userId ? this.loadRemote(params.userId) : Promise.resolve(this.loadLocal())),
+    });
+
+    // État en mémoire : les écritures le modifient directement (optimiste)
+    private readonly _state = linkedSignal<ListsState | undefined>(() =>
+        this._source.hasValue() ? this._source.value() : undefined,
+    );
+
+    readonly ready = computed(() => this._state() !== undefined);
+    private readonly _ready$ = toObservable(this.ready);
+
+    whenReady(): Promise<void> {
+        if (this.ready()) return Promise.resolve();
+        return firstValueFrom(this._ready$.pipe(filter(Boolean))).then(() => undefined);
     }
 
-    async getSlugsForList(entry: LabelEntry | { slug: string }): Promise<PokemonSlug[]> {
-        if (this._supabaseService.isLoggedIn()) {
-            const { data } = await this._supabaseService.client
+    private loadLocal(): ListsState {
+        const stored = this._localStorageService.get<LabelEntry[]>(LOCAL_STORAGE_KEEP_KEYS, []);
+        const keys = stored.length === 0 ? [LOCAL_STORAGE_KEEP] : stored;
+        const slugsByList: Record<string, PokemonSlug[]> = {};
+        keys.forEach((key) => {
+            slugsByList[key.slug] = this._localStorageService
+                .get<string[]>(key.slug, [])
+                .map((slug) => oldSlugToNew(slug as any) as PokemonSlug);
+        });
+        return { keys, slugsByList };
+    }
+
+    private async loadRemote(userId: string): Promise<ListsState> {
+        const client = this._supabaseService.client;
+        const { data } = await client.from('user_data').select('list_keys').single();
+        const keys = (data?.list_keys as LabelEntry[]) ?? [];
+
+        const slugsByList: Record<string, PokemonSlug[]> = {};
+        const legacyRows: { listSlug: string; raw: string; slug: PokemonSlug }[] = [];
+
+        for (let from = 0; ; from += PAGE_SIZE) {
+            const { data: rows, error } = await client
                 .from('list_pokemons')
-                .select('slug_pokemon')
-                .eq('user_id', this._supabaseService.getUserId())
-                .eq('list_slug', entry.slug);
-            return (data ?? []).map((row) => oldSlugToNew(row.slug_pokemon) as PokemonSlug);
+                .select('list_slug, slug_pokemon')
+                .eq('user_id', userId)
+                .order('list_slug')
+                .order('slug_pokemon')
+                .range(from, from + PAGE_SIZE - 1);
+            if (error) throw error;
+            for (const row of rows ?? []) {
+                const slug = oldSlugToNew(row.slug_pokemon) as PokemonSlug;
+                (slugsByList[row.list_slug] ??= []).push(slug);
+                if (slug !== row.slug_pokemon) {
+                    legacyRows.push({ listSlug: row.list_slug, raw: row.slug_pokemon, slug });
+                }
+            }
+            if ((rows?.length ?? 0) < PAGE_SIZE) break;
         }
-        return this._localStorageService
-            .get(entry.slug, [] as string[])
-            .map((slug) => oldSlugToNew(slug as OldPokemonSlug));
+        if (legacyRows.length > 0) void this.migrateLegacyRows(userId, legacyRows);
+        return { keys: keys.length === 0 ? [LOCAL_STORAGE_KEEP] : keys, slugsByList };
     }
 
-    async getPokemonsForList(entry: LabelEntry | { slug: string }): Promise<Base[]> {
+    // ---------- Lecture synchrone (réactive) ----------
+
+    readonly listKeys = computed(() => this._state()?.keys ?? []);
+
+    getSlugsSync(entry: ListRef): PokemonSlug[] {
+        return this._state()?.slugsByList[entry.slug] ?? [];
+    }
+
+    getPokemonsForListSync(entry: ListRef): Base[] {
         const internal = this._internalListPokemonRepository.getPokemonsForInternalList(entry);
         if (internal) return internal as Base[];
+        return this._pokemonRepository.differentForm.getMany(this.getSlugsSync(entry));
+    }
 
-        const slugs = await this.getSlugsForList(entry);
-        return this._pokemonRepository.differentForm.getMany(slugs);
+    listExistsSync(slug: string): boolean {
+        if (this._internalListPokemonRepository.getPokemonsForInternalList({ slug })) return true;
+        return this.listKeys().some((key) => key.slug === slug);
+    }
+
+    // ---------- Anciennes méthodes (signatures inchangées) ----------
+
+    async getListKeys(): Promise<LabelEntry[]> {
+        await this.whenReady();
+        return this.listKeys();
+    }
+
+    async getSlugsForList(entry: ListRef): Promise<PokemonSlug[]> {
+        await this.whenReady();
+        return this.getSlugsSync(entry);
+    }
+
+    async getPokemonsForList(entry: ListRef): Promise<Base[]> {
+        await this.whenReady();
+        return this.getPokemonsForListSync(entry);
     }
 
     async listExists(entry: { slug: string }): Promise<boolean> {
-        if (this._internalListPokemonRepository.getPokemonsForInternalList(entry)) {
-            return true;
-        }
-        const keys = await this.getListKeys(); // ou la méthode équivalente côté Supabase/localStorage
-        return keys.filter((key) => key.slug === entry.slug).length > 0;
-    }
-    async addAllSlugsToList(entry: LabelEntry | { slug: string }, slugs: PokemonSlug[]): Promise<void> {
-        await Promise.all(slugs.map((slug) => this.addSlugToList(entry, slug)));
-    }
-    async addSlugToList(entry: LabelEntry | { slug: string }, slug: PokemonSlug): Promise<void> {
-        if (this._supabaseService.isLoggedIn()) {
-            const userId = this._supabaseService.getUserId();
-
-            // Ajout unitaire (le trio unique configuré en BDD empêche les doublons)
-            await this._supabaseService.client.from('list_pokemons').upsert({
-                user_id: userId,
-                list_slug: entry.slug,
-                slug_pokemon: slug,
-            });
-        } else {
-            // Fallback LocalStorage : on ajoute seulement si le slug n'y est pas déjà
-            const currentSlugs = this._localStorageService.get<PokemonSlug[]>(entry.slug, []);
-            if (!currentSlugs.includes(slug)) {
-                this._localStorageService.set(entry.slug, [...currentSlugs, slug]);
-            }
-        }
+        await this.whenReady();
+        return this.listExistsSync(entry.slug);
     }
 
-    async removeSlugFromList(entry: LabelEntry | { slug: string }, slug: PokemonSlug): Promise<void> {
-        if (this._supabaseService.isLoggedIn()) {
-            const userId = this._supabaseService.getUserId();
+    // ---------- Écritures optimistes ----------
 
-            // Suppression ciblée du Pokémon via le trio de critères
-            await this._supabaseService.client
-                .from('list_pokemons')
-                .delete()
-                .eq('user_id', userId)
-                .eq('list_slug', entry.slug)
-                .eq('slug_pokemon', slug);
-        } else {
-            // Fallback LocalStorage : on filtre pour retirer le slug
-            const currentSlugs = this._localStorageService.get<PokemonSlug[]>(entry.slug, []);
-            const updatedSlugs = currentSlugs.filter((s) => s !== slug);
-            this._localStorageService.set(entry.slug, updatedSlugs);
-        }
+    private patchSlugs(listSlug: string, slugs: PokemonSlug[]): void {
+        this._state.update((s) => s && { ...s, slugsByList: { ...s.slugsByList, [listSlug]: slugs } });
+    }
+
+    /** Remplace tout le contenu d'une liste en une seule écriture (à préférer pour les sélections en masse). */
+    async setSlugs(entry: ListRef, slugs: PokemonSlug[]): Promise<void> {
+        await this.whenReady();
+        const next = [...new Set(slugs)];
+        const previous = new Set(this.getSlugsSync(entry));
+        const nextSet = new Set(next);
+        const added = next.filter((slug) => !previous.has(slug));
+        const removed = [...previous].filter((slug) => !nextSet.has(slug));
+        if (added.length === 0 && removed.length === 0) return;
+        this.patchSlugs(entry.slug, next);
+        await this.persistSlugs(entry.slug, added, removed);
+    }
+
+    async addAllSlugsToList(entry: ListRef, slugs: PokemonSlug[]): Promise<void> {
+        await this.whenReady();
+        await this.setSlugs(entry, [...this.getSlugsSync(entry), ...slugs]);
+    }
+
+    async addSlugToList(entry: ListRef, slug: PokemonSlug): Promise<void> {
+        await this.addAllSlugsToList(entry, [slug]);
+    }
+
+    async removeSlugFromList(entry: ListRef, slug: PokemonSlug): Promise<void> {
+        await this.whenReady();
+        await this.setSlugs(
+            entry,
+            this.getSlugsSync(entry).filter((s) => s !== slug),
+        );
     }
 
     async saveListKeys(entries: LabelEntry[]): Promise<void> {
-        if (this._supabaseService.isLoggedIn()) {
-            const userId = this._supabaseService.getUserId();
-            await this._supabaseService.client
-                .from('user_data')
-                .upsert({ user_id: userId, list_keys: entries }, { onConflict: 'user_id' });
-        } else {
-            this._localStorageService.set(LOCAL_STORAGE_KEEP_KEYS, entries);
+        await this.whenReady();
+        this._state.update((s) => s && { ...s, keys: entries });
+        const userId = this._supabaseService.userId();
+        try {
+            if (userId) {
+                await this._supabaseService.client
+                    .from('user_data')
+                    .upsert({ user_id: userId, list_keys: entries }, { onConflict: 'user_id' });
+            } else {
+                this._localStorageService.set(LOCAL_STORAGE_KEEP_KEYS, entries);
+            }
+        } catch (error) {
+            this.notifyError(error);
         }
     }
 
-    async deleteList(entry: LabelEntry | { slug: string }): Promise<void> {
-        if (this._supabaseService.isLoggedIn()) {
-            const userId = this._supabaseService.getUserId();
-            await this._supabaseService.client
-                .from('list_pokemons')
-                .delete()
-                .eq('user_id', userId)
-                .eq('list_slug', entry.slug);
-            const keys = await this.getListKeys();
-            const updatedKeys = keys.filter((k) => k.slug !== entry.slug);
-            await this.saveListKeys(updatedKeys);
-        } else {
-            const keys = await this.getListKeys();
-            const updatedKeys = keys.filter((k) => k.slug !== entry.slug);
-            await this.saveListKeys(updatedKeys);
-            this._localStorageService.remove(entry.slug);
+    async deleteList(entry: ListRef): Promise<void> {
+        await this.whenReady();
+        const keys = this.listKeys().filter((key) => key.slug !== entry.slug);
+        this._state.update((s) => {
+            if (!s) return s;
+            const { [entry.slug]: _removed, ...slugsByList } = s.slugsByList;
+            return { keys, slugsByList };
+        });
+        const userId = this._supabaseService.userId();
+        try {
+            if (userId) {
+                await this._supabaseService.client
+                    .from('list_pokemons')
+                    .delete()
+                    .eq('user_id', userId)
+                    .eq('list_slug', entry.slug);
+            } else {
+                this._localStorageService.remove(entry.slug);
+            }
+        } catch (error) {
+            this.notifyError(error);
+        }
+        await this.saveListKeys(keys);
+    }
+
+    private async persistSlugs(listSlug: string, added: PokemonSlug[], removed: PokemonSlug[]): Promise<void> {
+        const userId = this._supabaseService.userId();
+        try {
+            if (userId) {
+                const client = this._supabaseService.client;
+                if (added.length > 0) {
+                    // le trio unique en base évite les doublons, comme avant
+                    await client
+                        .from('list_pokemons')
+                        .upsert(added.map((slug) => ({ user_id: userId, list_slug: listSlug, slug_pokemon: slug })));
+                }
+                if (removed.length > 0) {
+                    await client
+                        .from('list_pokemons')
+                        .delete()
+                        .eq('user_id', userId)
+                        .eq('list_slug', listSlug)
+                        .in('slug_pokemon', removed);
+                }
+            } else {
+                this._localStorageService.set(listSlug, this.getSlugsSync({ slug: listSlug }));
+            }
+        } catch (error) {
+            this.notifyError(error);
+        }
+    }
+
+    private notifyError(error: unknown): void {
+        console.error(error);
+        this._toastService
+            .prepare('❌ Erreur', 'La sauvegarde a échoué, la modification peut être perdue au prochain chargement.')
+            .showError();
+    }
+
+    private async migrateLegacyRows(
+        userId: string,
+        legacyRows: { listSlug: string; raw: string; slug: PokemonSlug }[],
+    ): Promise<void> {
+        const client = this._supabaseService.client;
+        try {
+            // 1. Les lignes au nouveau format (doublons ignorés par le trio unique)
+            const newRows = legacyRows.map((row) => ({
+                user_id: userId,
+                list_slug: row.listSlug,
+                slug_pokemon: row.slug,
+            }));
+            const { error: upsertError } = await client.from('list_pokemons').upsert(newRows);
+            if (upsertError) throw upsertError;
+
+            // 2. Puis suppression des anciennes, liste par liste, par paquets (limite de taille d'URL)
+            const rawByList = legacyRows.groupBy((row) => row.listSlug);
+            for (const [listSlug, rows] of rawByList.toList()) {
+                const raws = (rows ?? []).map((row) => row.raw);
+                for (let i = 0; i < raws.length; i += 100) {
+                    const { error } = await client
+                        .from('list_pokemons')
+                        .delete()
+                        .eq('user_id', userId)
+                        .eq('list_slug', listSlug)
+                        .in('slug_pokemon', raws.slice(i, i + 100));
+                    if (error) throw error;
+                }
+            }
+        } catch (error) {
+            console.error('Migration des anciens slugs échouée', error);
         }
     }
 }

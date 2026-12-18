@@ -323,7 +323,23 @@ export class FilterService {
 
         return { cleaned: { ...lists, items }, removedKeys };
     }
+    simplifyPokemonSync(lists: ListCondition): Base[] {
+        // même comportement qu'avant : les listes supprimées sont ignorées
+        const items = lists.items.filter((item) => this._listPokemonRepository.listExistsSync(item.key));
+        const pokemonsLists = items.map((item) => {
+            const pokemons = this._listPokemonRepository.getPokemonsForListSync({ slug: item.key });
+            return item.inverted ? this._pokemonRepository.getAllOtherPokemons(pokemons) : pokemons;
+        });
 
+        if (lists.operator === 'AND') {
+            if (pokemonsLists.length === 0) return [];
+            return pokemonsLists.reduce((acc, pokemons) => {
+                const slugs = new Set(pokemons.map((pokemon) => pokemon.slug));
+                return acc.filter((pokemon) => slugs.has(pokemon.slug));
+            });
+        }
+        return pokemonsLists.flat().unique();
+    }
     async simplifyPokemon(lists: ListCondition): Promise<Base[]> {
         const cleaned = lists;
 

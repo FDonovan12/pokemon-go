@@ -1,156 +1,75 @@
-import { Injectable, Signal, effect, inject, signal } from '@angular/core';
+import { computed, inject, Injectable, Signal } from '@angular/core';
+import { ListPokemonRepository } from '@repositories/list-pokemon-repository/list-pokemon.repository';
+import { PokemonRepository } from '@repositories/pokemon/pokemon.repository';
 import { FilterService } from '@services/filter-service/filter-service';
+import { localStorageSignal } from '@shared/utils/utils';
 import {
     FilterFolder,
     FilterFolderResolved,
     FilterItem,
     FilterItemResolved,
-    FilterListItem,
     FilterListItemResolved,
     FilterQuery,
     ListCondition,
 } from './filter.model';
 import { FiltersRepository } from './filters.repository';
 
-@Injectable({
-    providedIn: 'root',
-})
+@Injectable({ providedIn: 'root' })
 export class FiltersFacade {
     private readonly _filterService = inject(FilterService);
     private readonly _filtersRepository = inject(FiltersRepository);
+    private readonly _listRepository = inject(ListPokemonRepository);
+    private readonly _pokemonRepository = inject(PokemonRepository);
 
-    private readonly _resolvedFilters = signal<FilterListItemResolved[]>([]);
-    private readonly _resolveGeneration = new Map<string, number>();
+    // Préférence d'affichage, par appareil : ne passe plus par la base
+    private readonly _folderOpen = localStorageSignal<Record<string, boolean>>('FILTER_FOLDERS_OPEN_KEY', {});
 
-    constructor() {
-        effect(() => {
-            const currentList = this._filtersRepository.getFilters()();
-            this.rebuildAndResolve(currentList);
-        });
-    }
+    /** Listes et données Pokémon chargées : les filtres sont fiables et copiables. */
+    readonly ready = computed(
+        () => this._listRepository.ready() && !this._pokemonRepository.allDifferentFormPokemonsSetting.isLoading(),
+    );
 
-    // ---------- Helpers structure (privés, remplacent les fonctions locales du fichier d'origine) ----------
+    private readonly _resolvedFilters = computed<FilterListItemResolved[]>(() => {
+        const list = this._filtersRepository.getFilters()();
+        const folderOpen = this._folderOpen();
+        const ready = this.ready();
 
-    private flatten(list: FilterListItem[]): FilterItem[] {
-        return list.flatMap((item) => (item.type === 'folder' ? item.children : [item]));
-    }
+        const resolve = (item: FilterItem): FilterItemResolved => {
+            const isCompletelyResolved = !this.needsLists(item.query) || ready;
+            return {
+                type: 'filter',
+                id: item.id,
+                label: item.label,
+                query: this.resolveQuery(item.query, isCompletelyResolved),
+                isCompletelyResolved,
+            };
+        };
 
-    private needsResolution(query: FilterQuery | string): boolean {
-        return typeof query !== 'string' && !!query.lists;
-    }
-
-    private resolveQuerySync(query: FilterQuery | string): string {
-        if (typeof query === 'string') return query;
-        return query.prefix;
-    }
-
-    /** Reconstruit la structure complète (dossiers + filtres) à partir de la liste brute et d'un résolveur par item. */
-    private rebuild(
-        list: FilterListItem[],
-        resolveFor: (item: FilterItem) => { query: string; isCompletelyResolved: boolean },
-    ): FilterListItemResolved[] {
         return list.map((item) =>
             item.type === 'folder'
                 ? {
                       type: 'folder' as const,
                       id: item.id,
                       label: item.label,
-                      isOpen: item.isOpen,
-                      children: item.children.map((f) => ({
-                          type: 'filter' as const,
-                          id: f.id,
-                          label: f.label,
-                          ...resolveFor(f),
-                      })),
+                      isOpen: folderOpen[item.id] ?? item.isOpen ?? true,
+                      children: item.children.map(resolve),
                   }
-                : {
-                      type: 'filter' as const,
-                      id: item.id,
-                      label: item.label,
-                      ...resolveFor(item),
-                  },
+                : resolve(item),
         );
+    });
+
+    private needsLists(query: FilterQuery | string): query is FilterQuery {
+        return typeof query !== 'string' && (query.lists?.items.length ?? 0) > 0;
     }
 
-    /** Trouve un filtre résolu par id, en cherchant aussi dans les dossiers. */
-    private findFilterResolved(filterId: string, list: FilterListItemResolved[]): FilterItemResolved | undefined {
-        for (const item of list) {
-            if (item.type === 'filter' && item.id === filterId) return item;
-            if (item.type === 'folder') {
-                const found = item.children.find((f) => f.id === filterId);
-                if (found) return found;
-            }
-        }
-        return undefined;
-    }
+    private resolveQuery(query: FilterQuery | string, ready: boolean): string {
+        if (typeof query === 'string') return query;
+        // Avant le chargement, on n'essaie pas de résoudre : le résultat serait faux
+        if (!ready || !query.lists || query.lists.items.length === 0) return query.prefix;
 
-    /** Retourne une nouvelle liste avec le filtre `filterId` mis à jour via `updater`, sans muter l'originale. */
-    private updateFilterInList(
-        list: FilterListItemResolved[],
-        filterId: string,
-        updater: (item: FilterItemResolved) => FilterItemResolved,
-    ): FilterListItemResolved[] {
-        return list.map((item) => {
-            if (item.type === 'filter') {
-                return item.id === filterId ? updater(item) : item;
-            }
-            return {
-                ...item,
-                children: item.children.map((f) => (f.id === filterId ? updater(f) : f)),
-            };
-        });
-    }
-
-    // ---------- Résolution ----------
-
-    private rebuildAndResolve(list: FilterListItem[]): void {
-        const flat = this.flatten(list);
-
-        // 1. Rebuild synchrone immédiat — jamais d'attente
-        const synced = this.rebuild(list, (item) => ({
-            query: this.resolveQuerySync(item.query),
-            isCompletelyResolved: !this.needsResolution(item.query),
-        }));
-        this._resolvedFilters.set(synced);
-
-        // 2. Lancer la résolution async, filtre par filtre, indépendamment
-        flat.filter((f) => this.needsResolution(f.query)).forEach((filter) => this.resolveOneFilter(filter));
-    }
-
-    private async resolveOneFilter(filter: FilterItem): Promise<void> {
-        const generation = (this._resolveGeneration.get(filter.id) ?? 0) + 1;
-        this._resolveGeneration.set(filter.id, generation);
-
-        const query = await this.resolveQuery(filter.query);
-
-        // Si le filtre a été modifié/reconstruit entre-temps, cette résolution est obsolète -> on l'ignore
-        if (this._resolveGeneration.get(filter.id) !== generation) return;
-
-        this._resolvedFilters.update((list) =>
-            this.updateFilterInList(list, filter.id, (item) => ({ ...item, query, isCompletelyResolved: true })),
-        );
-    }
-
-    /**
-     * Convertit une requête (string ou structure) en string
-     * Pour l'instant, on ignore la partie lists/pokemons
-     */
-    private async resolveQuery(query: FilterQuery | string): Promise<string> {
-        if (typeof query === 'string') {
-            return query;
-        }
-
-        const parts: string[] = [query.prefix];
-
-        if (query.lists) {
-            const { cleaned } = await this._filterService.cleanListCondition(query.lists);
-            query.lists = cleaned;
-            const pokemons = (await this._filterService.simplifyPokemon(query.lists)).sortAsc('dexNumber');
-            const result = this._filterService.buildAllPokemon(pokemons);
-            parts.push(result);
-        }
-
-        return parts.join(' ');
+        const pokemons = this._filterService.simplifyPokemonSync(query.lists).sortAsc('dexNumber');
+        const pokemonFilter = this._filterService.buildAllPokemon(pokemons);
+        return pokemonFilter ? `${query.prefix} ${pokemonFilter}` : query.prefix;
     }
 
     /**
@@ -164,13 +83,12 @@ export class FiltersFacade {
 
     // ---------- API publique ----------
 
-    isFilterResolving(filterId: string): boolean {
-        const filter = this.findFilterResolved(filterId, this._resolvedFilters());
-        return filter ? !filter.isCompletelyResolved : false;
+    isFilterResolving(_filterId: string): boolean {
+        return !this.ready();
     }
 
     getFiltersResolved(): Signal<FilterListItemResolved[]> {
-        return this._resolvedFilters.asReadonly();
+        return this._resolvedFilters;
     }
 
     getFilterById(id: string): FilterItem | undefined {
@@ -198,7 +116,7 @@ export class FiltersFacade {
     }
 
     toggleFolder(folder: FilterFolderResolved): void {
-        this._filtersRepository.updateFolder(folder.id, { isOpen: !folder.isOpen });
+        this._folderOpen.update((state) => ({ ...state, [folder.id]: !folder.isOpen }));
     }
 
     removeFolder(id: string): void {

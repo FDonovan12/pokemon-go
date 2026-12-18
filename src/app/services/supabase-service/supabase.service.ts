@@ -12,7 +12,15 @@ export class SupabaseService {
     private zone = inject(NgZone);
     readonly session = signal<any>(null);
 
+    readonly sessionReady = signal(false);
+
     constructor() {
+        this.client.auth.getSession().then(({ data }) => {
+            this.zone.run(() => {
+                this.session.set(data.session);
+                this.sessionReady.set(true);
+            });
+        });
         this.client.auth.getSession().then(({ data }) => {
             this.zone.run(() => this.session.set(data.session));
         });
@@ -23,6 +31,7 @@ export class SupabaseService {
     }
 
     currentUser = computed(() => this.session()?.user);
+    readonly userId = computed(() => this.getUserId());
 
     getUserId(): string | null {
         const session = this.session();
@@ -31,7 +40,7 @@ export class SupabaseService {
     }
 
     isLoggedIn(): boolean {
-        const id = this.getUserId();
+        const id = this.userId();
         return id !== null;
     }
 

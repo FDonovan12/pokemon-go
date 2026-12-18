@@ -15,6 +15,7 @@ import { AllRankPVP, Combo, IV, RankPVP } from '@entities/stats';
 import { PokemonCalcService } from '@services/pokemon-calc-service/pokemon-calc.services';
 import { ToastService } from '@shared/features/toast/toast.service';
 import { computeByKey, createLookup } from '@shared/utils/create-lookup';
+import { isResolved } from '@shared/utils/utils';
 import { pokemonsListHomeMade } from '../../bdd/bdd-home-made';
 import pokemonsData from '../../bdd/bdd-pokemons.json';
 import { familyPokemon } from '../../bdd/family-pokemon';
@@ -50,7 +51,7 @@ export class PokemonRepository {
         },
     );
     allDifferentFormPokemonsSetting = resource({
-        params: () => this.pokemonsSetting.value(),
+        params: () => (isResolved(this.pokemonsSetting) ? this.pokemonsSetting.value() : undefined),
         loader: async ({ params: pokemons }) => {
             if (!pokemons) return [];
             return pokemons.map((form) => [form.base, ...form.different.map((d) => d.base)]).flat();
@@ -75,7 +76,7 @@ export class PokemonRepository {
     allDifferentPokemonsForPVP = createLookup(this.allDifferentPokemonsForPVPSetting, (p) => p.slug);
 
     baseFormPokemonsSetting = resource({
-        params: () => this.pokemonsSetting.value(),
+        params: () => (isResolved(this.pokemonsSetting) ? this.pokemonsSetting.value() : undefined),
         loader: async ({ params: pokemons }) => {
             if (!pokemons) return [];
             return pokemons.map((form) => form.base);
@@ -85,7 +86,7 @@ export class PokemonRepository {
     baseForm = createLookup(this.baseFormPokemonsSetting.value, (p) => p.slug);
 
     private allFormPokemonsSetting = resource({
-        params: () => this.pokemonsSetting.value(),
+        params: () => (isResolved(this.pokemonsSetting) ? this.pokemonsSetting.value() : undefined),
         loader: async ({ params: pokemons }) => {
             if (!pokemons) return [];
             return pokemons.map((form) => [form.base, ...form.different.map((d) => d.base), ...form.same]).flat();

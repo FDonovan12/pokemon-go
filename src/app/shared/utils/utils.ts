@@ -1,4 +1,14 @@
-import { Injector, Signal, WritableSignal, effect, inject, runInInjectionContext, signal } from '@angular/core';
+import {
+    Injector,
+    ResourceRef,
+    ResourceStatus,
+    Signal,
+    WritableSignal,
+    effect,
+    inject,
+    runInInjectionContext,
+    signal,
+} from '@angular/core';
 import { LocalStorageService } from '@services/local-storage-service/local-storage-service';
 
 export function createTimer(label: string) {
@@ -53,4 +63,11 @@ export function createExpandableSet<K>() {
             });
         },
     };
+}
+
+const WITH_VALUE: ResourceStatus[] = ['resolved', 'reloading', 'local'];
+
+/** Vrai quand toutes les resources ont une vraie valeur (même vide), jamais pendant idle/loading/error. */
+export function isResolved(...resources: Pick<ResourceRef<unknown>, 'status'>[]): boolean {
+    return resources.every((resource) => WITH_VALUE.includes(resource.status()));
 }
