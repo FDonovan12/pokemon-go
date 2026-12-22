@@ -13,6 +13,9 @@ export class PokemonDynamaxRepository {
     finalDynamax = computed(() => this.dynamax.value().map((entry) => this.toDynamaxInstance(entry)));
 
     private toDynamaxInstance(entry: DynamaxApiEntry): Dynamax {
+        if (entry.dexNumber === 25) {
+            console.log(entry);
+        }
         return new Dynamax(entry);
     }
 }

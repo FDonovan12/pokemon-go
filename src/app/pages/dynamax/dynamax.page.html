@@ -1,4 +1,4 @@
-<div style="display: flex; justify-content: space-between">
+<div class="view-toolbar">
     <div
         class="view-switch"
         role="group"
@@ -6,7 +6,6 @@
     >
         <button
             type="button"
-            [disabled]="dynamaxStore.viewMode() === 'attack'"
             [class.active]="dynamaxStore.viewMode() === 'attack'"
             [attr.aria-pressed]="dynamaxStore.viewMode() === 'attack'"
             (click)="dynamaxStore.setViewMode('attack')"
@@ -15,27 +14,52 @@
         </button>
         <button
             type="button"
-            [disabled]="dynamaxStore.viewMode() === 'defense'"
             [class.active]="dynamaxStore.viewMode() === 'defense'"
             [attr.aria-pressed]="dynamaxStore.viewMode() === 'defense'"
             (click)="dynamaxStore.setViewMode('defense')"
         >
             🛡️ Défense
         </button>
+        <button
+            type="button"
+            [class.active]="dynamaxStore.viewMode() === 'boss'"
+            [attr.aria-pressed]="dynamaxStore.viewMode() === 'boss'"
+            (click)="dynamaxStore.setViewMode('boss')"
+        >
+            👹 Boss
+        </button>
     </div>
-    <div>
-        <label for="searchInput">
-            <!-- prettier-ignore -->
-            <span>Recherche : </span>
-            <input
-                id="searchInput"
-                #searchInput
-                type="text"
-                [(ngModel)]="search"
-            />
-        </label>
-        <button (click)="dynamaxStore.setSearch('')">Reset</button>
-    </div>
+    @if (dynamaxStore.viewMode() === 'boss') {
+        <app-pokemon-select
+            (selected)="dynamaxStore.selectBoss($event)"
+            [placeHolder]="'Choisir un boss'"
+        ></app-pokemon-select>
+        @if (dynamaxStore.boss(); as boss) {
+            <span class="current-boss">
+                <app-image-pokemon [pokemon]="boss"></app-image-pokemon>
+                {{ boss.name }}
+                <button
+                    type="button"
+                    (click)="dynamaxStore.clearBoss()"
+                >
+                    ✕
+                </button>
+            </span>
+        }
+    }
+</div>
+<div>
+    <label for="searchInput">
+        <!-- prettier-ignore -->
+        <span>Recherche : </span>
+        <input
+            id="searchInput"
+            #searchInput
+            type="text"
+            [(ngModel)]="search"
+        />
+    </label>
+    <button (click)="dynamaxStore.setSearch('')">Reset</button>
 </div>
 <app-pokemon-select
     (selected)="dynamaxStore.addManualDynamax($event)"
@@ -63,103 +87,108 @@
         }
     </div>
 }
-<div
-    style="overflow-x: auto; max-width: 100%"
-    class="full-width"
->
-    @for (type of dynamaxStore.typeList(); track $index) {
-        <div
-            [class]="type"
-            style="
-                display: flex;
-                align-items: center;
-                margin: 5px;
-                border: rgb(136, 136, 136) solid 1px;
-                border-radius: 10px;
-                width: fit-content;
-            "
-        >
-            <div style="display: flex; flex-direction: column">
-                @if (dynamaxStore.viewMode() === 'attack' && dynamaxStore.selectedType()) {
-                    <app-type
-                        [type]="dynamaxStore.selectedType()!"
-                        style="margin-inline: 3px; font-size: 0.75rem"
-                    ></app-type>
-                }
-                @if (dynamaxStore.viewMode() === 'defense' || type !== dynamaxStore.selectedType()) {
-                    <app-type
-                        [type]="type"
-                        style="margin-inline: 3px; font-size: 0.75rem"
-                    ></app-type>
+@if (dynamaxStore.viewMode() === 'boss' && !dynamaxStore.boss()) {
+    <p>Choisis un boss pour comparer l'offensif et le défensif.</p>
+}
+@for (table of dynamaxStore.tables(); track table.id) {
+    @if (table.title) {
+        <h3 style="margin-block: 0.5em 0">{{ table.title }}</h3>
+    }
+    @if (table.columns.length === 0) {
+        <p>Aucune colonne à afficher (aucune attaque chargée trouvée pour ce boss).</p>
+    }
+    <div
+        style="overflow-x: auto; max-width: 100%"
+        class="full-width"
+    >
+        @for (column of table.columns; track column.key) {
+            <div
+                [class]="column.key"
+                style="
+                    display: flex;
+                    align-items: center;
+                    margin: 5px;
+                    border: rgb(136, 136, 136) solid 1px;
+                    border-radius: 10px;
+                    width: fit-content;
+                "
+            >
+                <div style="display: flex; flex-direction: column">
+                    @for (type of column.labelTypes; track type) {
+                        <app-type
+                            [type]="type"
+                            style="margin-inline: 3px; font-size: 0.75rem"
+                        ></app-type>
+                    }
+                </div>
+                @for (section of table.sections.get(column.key); track $index) {
+                    @if ($index === 1) {
+                        <div style="background-color: rgb(165, 165, 165); width: 1px; height: 100px; border-radius: 100vw"></div>
+                    }
+                    @for (cell of section; track $index) {
+                        <div
+                            style="position: relative"
+                            [style.margin.px]="5"
+                            (click)="dynamaxStore.selectPokemon(table, cell)"
+                            [class.selected]="cell.isSelected"
+                            [class.badDynamax]="cell.isBadComparedToSelected"
+                            [class.unreleased]="!cell.dynamax.isRelease"
+                        >
+                            @if (cell.dynamax.isManual) {
+                                <button
+                                    style="
+                                        position: absolute;
+                                        top: -6px;
+                                        right: -6px;
+                                        border-radius: 50%;
+                                        width: 18px;
+                                        height: 18px;
+                                        line-height: 1;
+                                        padding: 0;
+                                    "
+                                    (click)="$event.stopPropagation(); dynamaxStore.removeManualDynamax(cell.dynamax.pokemon.slug)"
+                                >
+                                    ×
+                                </button>
+                            }
+                            @if (cell.halfSecond === 'type') {
+                                <span
+                                    class="fast-badge"
+                                    title="Attaque rapide à 0,5 s de ce type"
+                                >
+                                    ⚡
+                                </span>
+                            } @else if (cell.halfSecond === 'pokemon') {
+                                <span
+                                    class="fast-badge fast-badge--pokemon"
+                                    title="Attaque rapide à 0,5 s, mais d'un autre type (attaque Dynamax liée au Pokémon)"
+                                >
+                                    ⚡?
+                                </span>
+                            }
+                            <div>
+                                <app-image-pokemon [pokemon]="cell.dynamax.pokemon"></app-image-pokemon>
+                            </div>
+                            @if (table.kind === 'attack') {
+                                <div>
+                                    <app-type
+                                        [type]="cell.type"
+                                        style="font-size: 0.75rem"
+                                    ></app-type>
+                                </div>
+                            }
+                            <div
+                                app-percent-color
+                                [value]="cell.value"
+                                [maximumValue]="table.maxValue"
+                                [viewPercent]="true"
+                                [style.width.px]="60"
+                                [style.display]="'inline-block'"
+                            ></div>
+                        </div>
+                    }
                 }
             </div>
-            @for (section of dynamaxStore.sectionsByType().get(type); track $index) {
-                @if ($index === 1) {
-                    <div style="background-color: rgb(165, 165, 165); width: 1px; height: 100px; border-radius: 100vw"></div>
-                }
-                @for (cell of section; track $index) {
-                    <div
-                        style="position: relative"
-                        [style.margin.px]="5"
-                        (click)="dynamaxStore.selectPokemon(cell)"
-                        [class.selected]="cell.isSelected"
-                        [class.badDynamax]="cell.isBadComparedToSelected"
-                        [class.unreleased]="!cell.dynamax.isRelease"
-                    >
-                        @if (cell.halfSecond === 'type') {
-                            <span
-                                class="fast-badge"
-                                title="Attaque rapide à 0,5 s de ce type"
-                            >
-                                ⚡
-                            </span>
-                        } @else if (cell.halfSecond === 'pokemon') {
-                            <span
-                                class="fast-badge fast-badge--pokemon"
-                                title="Attaque rapide à 0,5 s, mais d'un autre type (attaque Dynamax liée au Pokémon)"
-                            >
-                                ⚡?
-                            </span>
-                        }
-                        @if (cell.dynamax.isManual) {
-                            <button
-                                style="
-                                    position: absolute;
-                                    top: -6px;
-                                    right: -6px;
-                                    border-radius: 50%;
-                                    width: 18px;
-                                    height: 18px;
-                                    line-height: 1;
-                                    padding: 0;
-                                "
-                                (click)="$event.stopPropagation(); dynamaxStore.removeManualDynamax(cell.dynamax.pokemon.slug)"
-                            >
-                                ×
-                            </button>
-                        }
-                        <div>
-                            <app-image-pokemon [pokemon]="cell.dynamax.pokemon"></app-image-pokemon>
-                        </div>
-                        @if (dynamaxStore.viewMode() === 'attack') {
-                            <div>
-                                <app-type
-                                    [type]="cell.type"
-                                    style="font-size: 0.75rem"
-                                ></app-type>
-                            </div>
-                        }
-                        <div
-                            app-percent-color
-                            [value]="cell.value"
-                            [maximumValue]="dynamaxStore.maxValue()"
-                            [viewPercent]="true"
-                            [style.width.px]="60"
-                            [style.display]="'inline-block'"
-                        ></div>
-                    </div>
-                }
-            }
-        </div>
-    }
-</div>
+        }
+    </div>
+}
