@@ -322,13 +322,13 @@ export const PVPRankStore = signalStore(
                 const fullDexList = [...dexList, ...uncoveredDexNumbers].unique() as number[];
                 return {
                     label: `sans-verif-${key}`,
-                    filter: `!# & ${excludedCombo} & ${fullDexList.join(',')} & !obscur`,
+                    filter: `!# & ${excludedCombo} & ${fullDexList.join(',')} & !4* & !obscur`,
                     length: dexList.length,
                 };
             });
             const uncoveredEntry = {
                 label: 'sans-verif-jamais-couvert',
-                filter: `!# & ${uncoveredDexNumbers.toList().join(',')} & !obscur`,
+                filter: `!# & ${uncoveredDexNumbers.toList().join(',')} & !4* & !obscur`,
                 length: uncoveredDexNumbers.toList().length,
             };
             return {
