@@ -52,6 +52,25 @@ export class AddFilterPage {
         }
     }
 
+    // Dans AddFilterPage
+    getListItem(slug: string) {
+        return this.filterForm()
+            .value()
+            .query.lists!.items.find((item) => item.key === slug);
+    }
+
+    cycleListColor(slug: string): void {
+        const next = { both: 'green', green: 'orange', orange: 'both' } as const;
+
+        this.formData.update((d) => {
+            const clone = structuredClone(d);
+            clone.query.lists!.items = clone.query.lists!.items.map((item) =>
+                item.key === slug ? { ...item, color: next[item?.color ?? 'both'] } : item,
+            );
+            return clone;
+        });
+    }
+
     cancel(): void {
         this.router.navigate(['/']);
     }

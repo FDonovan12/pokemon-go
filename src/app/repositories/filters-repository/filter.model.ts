@@ -1,8 +1,11 @@
 export type ListKey = string;
 
+export type ListColor = 'green' | 'orange' | 'both';
+
 export interface ListItem {
     key: ListKey;
     inverted: boolean;
+    color?: ListColor; // absent = les deux
 }
 
 export interface ListCondition {

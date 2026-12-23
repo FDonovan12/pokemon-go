@@ -89,9 +89,23 @@
         background-color: #fff;
         color: #333;
 
+        min-width: 60px;
+
+        &.both {
+            background: linear-gradient(105deg, #4caf50 50%, #ff9800 50%);
+        }
+        &.green {
+            background-color: #4caf50;
+            color: #000;
+        }
+
+        &.orange {
+            background-color: #ff9800;
+            color: #000;
+        }
         &.inverted {
             background-color: #ff6b6b;
-            color: #fff;
+            color: #000;
         }
     }
 }

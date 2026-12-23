@@ -1,4 +1,42 @@
 .selected {
     opacity: 0.4;
-    background-color: hsl(118 40 69);
+    background-color: hsl(118 40% 69%);
+}
+
+.selected-orange {
+    opacity: 0.4;
+    background-color: hsl(33 100% 55%);
+}
+
+.marked-orange {
+    background-color: hsl(33 100% 75%);
+}
+
+.brush {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    margin-block: 0.5em;
+}
+
+.brush__btn {
+    padding: 4px 12px;
+    border: 2px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 0.5;
+
+    &.green {
+        background-color: #4caf50;
+    }
+
+    &.orange {
+        background-color: #ff9800;
+    }
+
+    &[aria-pressed='true'] {
+        border-color: #111;
+        opacity: 1;
+        font-weight: bold;
+    }
 }

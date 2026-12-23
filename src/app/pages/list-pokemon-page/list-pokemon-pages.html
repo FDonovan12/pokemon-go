@@ -80,7 +80,25 @@
         </button>
     </span>
 </div>
-
+<div class="brush">
+    <span>Sélectionner en :</span>
+    <button
+        type="button"
+        class="brush__btn green"
+        [attr.aria-pressed]="store.brush() === 'green'"
+        (click)="store.setBrush('green')"
+    >
+        Vert
+    </button>
+    <button
+        type="button"
+        class="brush__btn orange"
+        [attr.aria-pressed]="store.brush() === 'orange'"
+        (click)="store.setBrush('orange')"
+    >
+        Orange
+    </button>
+</div>
 <app-pokemon-search></app-pokemon-search>
 
 @if (store.search()) {
@@ -90,11 +108,13 @@
 }
 <div class="full-width">
     @for (pokemon of store.filteredPokemons(); track pokemon.dexNumber) {
+        @let color = store.selection()[pokemon.slug];
         <app-image-pokemon
             [pokemon]="pokemon"
             [height]="75"
             (click)="store.selectPokemon(pokemon)"
-            [class.selected]="store.selectedPokemonWantKeep().has(pokemon)"
+            [class.selected]="color === 'green'"
+            [class.selected-orange]="color === 'orange'"
         ></app-image-pokemon>
     }
 </div>
@@ -112,6 +132,7 @@
                         [pokemon]="pokemon"
                         [height]="75"
                         (click)="store.selectPokemon(pokemon)"
+                        [class.marked-orange]="store.selection()[pokemon.slug] === 'orange'"
                     ></app-image-pokemon>
                 }
             </div>

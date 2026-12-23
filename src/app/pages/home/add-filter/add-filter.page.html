@@ -43,6 +43,14 @@
                             />
                             <span class="list-label">{{ listEntry.label }}</span>
                             @if (isListSelected(listEntry.slug)) {
+                                @let color = getListItem(listEntry.slug)?.color;
+                                <button
+                                    type="button"
+                                    (click)="cycleListColor(listEntry.slug)"
+                                    [class]="color ?? 'both'"
+                                >
+                                    {{ color === 'green' ? 'Vert' : color === 'orange' ? 'Orange' : 'Les deux' }}
+                                </button>
                                 <button
                                     type="button"
                                     (click)="toggleListInversion(listEntry.slug)"

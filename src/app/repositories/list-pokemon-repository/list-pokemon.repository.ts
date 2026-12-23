@@ -2,6 +2,7 @@ import { computed, inject, Injectable, linkedSignal, resource } from '@angular/c
 import { toObservable } from '@angular/core/rxjs-interop';
 import { LabelEntry } from '@entities/label';
 import { Base, oldSlugToNew, PokemonSlug } from '@entities/pokemon';
+import { ListColor } from '@repositories/filters-repository';
 import { PokemonRepository } from '@repositories/pokemon/pokemon.repository';
 import { LocalStorageService } from '@services/local-storage-service/local-storage-service';
 import { SupabaseService } from '@services/supabase-service/supabase.service';
@@ -13,7 +14,9 @@ const LOCAL_STORAGE_KEEP = { label: 'veut garder', slug: 'pokemon-want-keep' } a
 export const LOCAL_STORAGE_KEEP_KEYS = 'pokemon-want-keep-keys';
 const PAGE_SIZE = 1000; // limite par défaut de Supabase par requête
 
-type ListsState = { keys: LabelEntry[]; slugsByList: Record<string, PokemonSlug[]> };
+// type ListsState = { keys: LabelEntry[]; slugsByList: Record<string, PokemonSlug[]> };
+export type ListSelection = Partial<Record<PokemonSlug, ListColor>>;
+type ListsState = { keys: LabelEntry[]; selectionByList: Record<string, ListSelection> };
 type ListRef = LabelEntry | { slug: string };
 
 @Injectable({ providedIn: 'root' })
@@ -47,13 +50,23 @@ export class ListPokemonRepository {
     private loadLocal(): ListsState {
         const stored = this._localStorageService.get<LabelEntry[]>(LOCAL_STORAGE_KEEP_KEYS, []);
         const keys = stored.length === 0 ? [LOCAL_STORAGE_KEEP] : stored;
-        const slugsByList: Record<string, PokemonSlug[]> = {};
-        keys.forEach((key) => {
-            slugsByList[key.slug] = this._localStorageService
-                .get<string[]>(key.slug, [])
-                .map((slug) => oldSlugToNew(slug as any) as PokemonSlug);
-        });
-        return { keys, slugsByList };
+        const selectionByList: Record<string, ListSelection> = {};
+        keys.forEach((key) => (selectionByList[key.slug] = this.readLocal(key.slug)));
+        return { keys, selectionByList };
+    }
+
+    private readLocal(listSlug: string): ListSelection {
+        const stored = this._localStorageService.get<string[] | Record<string, ListColor>>(listSlug, {});
+        const entries: [string, ListColor][] = Array.isArray(stored)
+            ? stored.map((slug) => [slug, 'green'])
+            : Object.entries(stored);
+
+        const selection: ListSelection = {};
+        for (const [raw, color] of entries) {
+            const slug = oldSlugToNew(raw as any) as PokemonSlug;
+            if (slug === raw || !selection[slug]) selection[slug] = color; // le nouveau slug gagne
+        }
+        return selection;
     }
 
     private async loadRemote(userId: string): Promise<ListsState> {
@@ -61,13 +74,13 @@ export class ListPokemonRepository {
         const { data } = await client.from('user_data').select('list_keys').single();
         const keys = (data?.list_keys as LabelEntry[]) ?? [];
 
-        const slugsByList: Record<string, PokemonSlug[]> = {};
-        const legacyRows: { listSlug: string; raw: string; slug: PokemonSlug }[] = [];
+        const selectionByList: Record<string, ListSelection> = {};
+        const legacyRows: { listSlug: string; raw: string; slug: PokemonSlug; color: ListColor }[] = [];
 
         for (let from = 0; ; from += PAGE_SIZE) {
             const { data: rows, error } = await client
                 .from('list_pokemons')
-                .select('list_slug, slug_pokemon')
+                .select('list_slug, slug_pokemon, color')
                 .eq('user_id', userId)
                 .order('list_slug')
                 .order('slug_pokemon')
@@ -75,29 +88,42 @@ export class ListPokemonRepository {
             if (error) throw error;
             for (const row of rows ?? []) {
                 const slug = oldSlugToNew(row.slug_pokemon) as PokemonSlug;
-                (slugsByList[row.list_slug] ??= []).push(slug);
+                const color = row.color as ListColor;
+                const selection = (selectionByList[row.list_slug] ??= {});
+                if (slug === row.slug_pokemon || !selection[slug]) selection[slug] = color;
                 if (slug !== row.slug_pokemon) {
-                    legacyRows.push({ listSlug: row.list_slug, raw: row.slug_pokemon, slug });
+                    legacyRows.push({ listSlug: row.list_slug, raw: row.slug_pokemon, slug, color });
                 }
             }
             if ((rows?.length ?? 0) < PAGE_SIZE) break;
         }
         if (legacyRows.length > 0) void this.migrateLegacyRows(userId, legacyRows);
-        return { keys: keys.length === 0 ? [LOCAL_STORAGE_KEEP] : keys, slugsByList };
+        return { keys: keys.length === 0 ? [LOCAL_STORAGE_KEEP] : keys, selectionByList };
     }
 
     // ---------- Lecture synchrone (réactive) ----------
 
     readonly listKeys = computed(() => this._state()?.keys ?? []);
 
-    getSlugsSync(entry: ListRef): PokemonSlug[] {
-        return this._state()?.slugsByList[entry.slug] ?? [];
+    getSelectionSync(entry: ListRef): ListSelection {
+        return this._state()?.selectionByList[entry.slug] ?? {};
     }
 
-    getPokemonsForListSync(entry: ListRef): Base[] {
+    getSlugsSync(entry: ListRef): PokemonSlug[] {
+        return Object.keys(this.getSelectionSync(entry)) as PokemonSlug[]; // TODO Usefull ?
+    }
+
+    // getPokemonsForListSync(entry: ListRef): Base[] {
+    //     const internal = this._internalListPokemonRepository.getPokemonsForInternalList(entry);
+    //     if (internal) return internal as Base[];
+    //     return this._pokemonRepository.differentForm.getMany(this.getSlugsSync(entry));
+    // }
+    getPokemonsForListSync(entry: ListRef, color?: ListColor): Base[] {
         const internal = this._internalListPokemonRepository.getPokemonsForInternalList(entry);
         if (internal) return internal as Base[];
-        return this._pokemonRepository.differentForm.getMany(this.getSlugsSync(entry));
+        const selection = this.getSelectionSync(entry);
+        const slugs = this.getSlugsSync(entry).filter((slug) => !color || selection[slug] === color);
+        return this._pokemonRepository.differentForm.getMany(slugs);
     }
 
     listExistsSync(slug: string): boolean {
@@ -129,26 +155,115 @@ export class ListPokemonRepository {
 
     // ---------- Écritures optimistes ----------
 
-    private patchSlugs(listSlug: string, slugs: PokemonSlug[]): void {
-        this._state.update((s) => s && { ...s, slugsByList: { ...s.slugsByList, [listSlug]: slugs } });
+    // private patchSlugs(listSlug: string, slugs: PokemonSlug[]): void {
+    //     this._state.update((s) => s && { ...s, slugsByList: { ...s.slugsByList, [listSlug]: slugs } });
+    // }
+
+    // /** Remplace tout le contenu d'une liste en une seule écriture (à préférer pour les sélections en masse). */
+    // async setSlugs(entry: ListRef, slugs: PokemonSlug[]): Promise<void> {
+    //     await this.whenReady();
+    //     const next = [...new Set(slugs)];
+    //     const previous = new Set(this.getSlugsSync(entry));
+    //     const nextSet = new Set(next);
+    //     const added = next.filter((slug) => !previous.has(slug));
+    //     const removed = [...previous].filter((slug) => !nextSet.has(slug));
+    //     if (added.length === 0 && removed.length === 0) return;
+    //     this.patchSlugs(entry.slug, next);
+    //     await this.persistSlugs(entry.slug, added, removed);
+    // }
+
+    // async addAllSlugsToList(entry: ListRef, slugs: PokemonSlug[]): Promise<void> {
+    //     await this.whenReady();
+    //     await this.setSlugs(entry, [...this.getSlugsSync(entry), ...slugs]);
+    // }
+
+    // private async persistSlugs(listSlug: string, added: PokemonSlug[], removed: PokemonSlug[]): Promise<void> {
+    //     const userId = this._supabaseService.userId();
+    //     try {
+    //         if (userId) {
+    //             const client = this._supabaseService.client;
+    //             if (added.length > 0) {
+    //                 // le trio unique en base évite les doublons, comme avant
+    //                 await client
+    //                     .from('list_pokemons')
+    //                     .upsert(added.map((slug) => ({ user_id: userId, list_slug: listSlug, slug_pokemon: slug })));
+    //             }
+    //             if (removed.length > 0) {
+    //                 await client
+    //                     .from('list_pokemons')
+    //                     .delete()
+    //                     .eq('user_id', userId)
+    //                     .eq('list_slug', listSlug)
+    //                     .in('slug_pokemon', removed);
+    //             }
+    //         } else {
+    //             this._localStorageService.set(listSlug, this.getSlugsSync({ slug: listSlug }));
+    //         }
+    //     } catch (error) {
+    //         this.notifyError(error);
+    //     }
+    // }
+
+    async setSelection(entry: ListRef, next: ListSelection): Promise<void> {
+        await this.whenReady();
+        const previous = this.getSelectionSync(entry);
+        const changed = (Object.keys(next) as PokemonSlug[]).filter((slug) => next[slug] !== previous[slug]);
+        const removed = (Object.keys(previous) as PokemonSlug[]).filter((slug) => !next[slug]);
+        if (changed.length === 0 && removed.length === 0) return;
+
+        this._state.update((s) => s && { ...s, selectionByList: { ...s.selectionByList, [entry.slug]: next } });
+        await this.persistSelection(entry.slug, next, changed, removed);
     }
 
-    /** Remplace tout le contenu d'une liste en une seule écriture (à préférer pour les sélections en masse). */
     async setSlugs(entry: ListRef, slugs: PokemonSlug[]): Promise<void> {
         await this.whenReady();
-        const next = [...new Set(slugs)];
-        const previous = new Set(this.getSlugsSync(entry));
-        const nextSet = new Set(next);
-        const added = next.filter((slug) => !previous.has(slug));
-        const removed = [...previous].filter((slug) => !nextSet.has(slug));
-        if (added.length === 0 && removed.length === 0) return;
-        this.patchSlugs(entry.slug, next);
-        await this.persistSlugs(entry.slug, added, removed);
+        const previous = this.getSelectionSync(entry);
+        await this.setSelection(entry, Object.fromEntries(slugs.map((s) => [s, previous[s] ?? 'green'])));
     }
 
-    async addAllSlugsToList(entry: ListRef, slugs: PokemonSlug[]): Promise<void> {
+    async addAllSlugsToList(entry: ListRef, slugs: PokemonSlug[], color: ListColor = 'green'): Promise<void> {
         await this.whenReady();
-        await this.setSlugs(entry, [...this.getSlugsSync(entry), ...slugs]);
+        const added = Object.fromEntries(slugs.map((s) => [s, color]));
+        await this.setSelection(entry, { ...this.getSelectionSync(entry), ...added });
+    }
+
+    private async persistSelection(
+        listSlug: string,
+        selection: ListSelection,
+        changed: PokemonSlug[],
+        removed: PokemonSlug[],
+    ): Promise<void> {
+        const userId = this._supabaseService.userId();
+        try {
+            if (!userId) {
+                this._localStorageService.set(listSlug, selection);
+                return;
+            }
+            const client = this._supabaseService.client;
+            if (changed.length > 0) {
+                const { error } = await client.from('list_pokemons').upsert(
+                    changed.map((slug) => ({
+                        user_id: userId,
+                        list_slug: listSlug,
+                        slug_pokemon: slug,
+                        color: selection[slug],
+                    })),
+                    { onConflict: 'user_id,list_slug,slug_pokemon' },
+                );
+                if (error) throw error;
+            }
+            if (removed.length > 0) {
+                const { error } = await client
+                    .from('list_pokemons')
+                    .delete()
+                    .eq('user_id', userId)
+                    .eq('list_slug', listSlug)
+                    .in('slug_pokemon', removed);
+                if (error) throw error;
+            }
+        } catch (error) {
+            this.notifyError(error);
+        }
     }
 
     async addSlugToList(entry: ListRef, slug: PokemonSlug): Promise<void> {
@@ -185,8 +300,8 @@ export class ListPokemonRepository {
         const keys = this.listKeys().filter((key) => key.slug !== entry.slug);
         this._state.update((s) => {
             if (!s) return s;
-            const { [entry.slug]: _removed, ...slugsByList } = s.slugsByList;
-            return { keys, slugsByList };
+            const { [entry.slug]: _removed, ...selectionByList } = s.selectionByList;
+            return { keys, selectionByList };
         });
         const userId = this._supabaseService.userId();
         try {
@@ -203,33 +318,6 @@ export class ListPokemonRepository {
             this.notifyError(error);
         }
         await this.saveListKeys(keys);
-    }
-
-    private async persistSlugs(listSlug: string, added: PokemonSlug[], removed: PokemonSlug[]): Promise<void> {
-        const userId = this._supabaseService.userId();
-        try {
-            if (userId) {
-                const client = this._supabaseService.client;
-                if (added.length > 0) {
-                    // le trio unique en base évite les doublons, comme avant
-                    await client
-                        .from('list_pokemons')
-                        .upsert(added.map((slug) => ({ user_id: userId, list_slug: listSlug, slug_pokemon: slug })));
-                }
-                if (removed.length > 0) {
-                    await client
-                        .from('list_pokemons')
-                        .delete()
-                        .eq('user_id', userId)
-                        .eq('list_slug', listSlug)
-                        .in('slug_pokemon', removed);
-                }
-            } else {
-                this._localStorageService.set(listSlug, this.getSlugsSync({ slug: listSlug }));
-            }
-        } catch (error) {
-            this.notifyError(error);
-        }
     }
 
     private notifyError(error: unknown): void {
