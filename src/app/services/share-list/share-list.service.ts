@@ -1,10 +1,12 @@
 import { computed, inject, Injectable, Signal } from '@angular/core';
-import { Base, PokemonSlug } from '@entities/pokemon';
+import { PokemonSlug } from '@entities/pokemon';
+import { ListColor } from '@repositories/filters-repository';
+import { ListSelection } from '@repositories/list-pokemon-repository/list-pokemon.repository';
 import { PokemonRepository } from '@repositories/pokemon/pokemon.repository';
 import * as LZ from 'lz-string';
 
-export interface ShareDataIds {
-    slugs: PokemonSlug[];
+export interface ShareData {
+    selection: ListSelection;
 }
 
 @Injectable({
@@ -20,11 +22,14 @@ export class ShareListService {
         () => new Map(this.SLUG_DICTIONARY().map((slug, index) => [slug, index])),
     );
 
-    generateShareUrl(pokemons: Base[]): string {
-        const indexes = this.slugsToIndexes(pokemons.map((p) => p.slug));
-        const compressed = this.compressShareData(indexes);
-        const baseUrl = window.location.origin;
-        return `${baseUrl}/pokemon-go/keep/share/${compressed}`;
+    generateShareUrl(selection: ListSelection): string {
+        const slugs = Object.keys(selection) as PokemonSlug[];
+        const encode = (color: ListColor) => {
+            const indexes = this.slugsToIndexes(slugs.filter((slug) => selection[slug] === color));
+            return indexes.length ? this.encodeIds(indexes) : '';
+        };
+        const compressed = LZ.compressToEncodedURIComponent(`${encode('green')}|${encode('orange')}`);
+        return `${window.location.origin}/pokemon-go/keep/share/${compressed}`;
     }
 
     private slugsToIndexes(slugs: PokemonSlug[]): number[] {
@@ -53,13 +58,14 @@ export class ShareListService {
         return compress;
     }
 
-    decompressShareData(compressed: string): ShareDataIds | null {
+    decompressShareData(compressed: string): ShareData | null {
         try {
-            const deconpressed = LZ.decompressFromEncodedURIComponent(compressed);
-            if (!deconpressed) return null;
-            const indexes = this.decodeIds(deconpressed);
-            const slugs = this.indexesToSlugs(indexes);
-            return { slugs };
+            const decompressed = LZ.decompressFromEncodedURIComponent(compressed);
+            if (!decompressed) return null;
+            const [green = '', orange = ''] = decompressed.split('|');
+            const entries = (encoded: string, color: ListColor) =>
+                encoded ? this.indexesToSlugs(this.decodeIds(encoded)).map((slug) => [slug, color]) : [];
+            return { selection: Object.fromEntries([...entries(green, 'green'), ...entries(orange, 'orange')]) };
         } catch {
             return null;
         }

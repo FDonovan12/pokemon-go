@@ -2,9 +2,7 @@ import { Component, computed, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ListLabel } from '@entities/label';
-import { oldSlugToNew } from '@entities/pokemon';
 import { ListPokemonRepository } from '@repositories/list-pokemon-repository/list-pokemon.repository';
-import { PokemonRepository } from '@repositories/pokemon/pokemon.repository';
 import { ShareListService } from '@services/share-list/share-list.service';
 import { ToastService } from '@shared/features/toast/toast.service';
 import { ListPokemonPageStore } from '../list-store/list-pokemon-page.store';
@@ -22,7 +20,6 @@ export class ShareListReceiveComponent {
     private readonly router = inject(Router);
     private readonly shareListService = inject(ShareListService);
     private readonly listPokemonRepository = inject(ListPokemonRepository);
-    private readonly pokemonRepository = inject(PokemonRepository);
     private readonly store = inject(ListPokemonPageStore);
     private readonly toastService = inject(ToastService);
 
@@ -44,6 +41,7 @@ export class ShareListReceiveComponent {
         this.error = null;
         return data;
     });
+    pokemonCount = computed(() => Object.keys(this.shareData()?.selection ?? {}).length);
 
     async createList(): Promise<void> {
         if (!this.listName.trim()) {
@@ -60,16 +58,14 @@ export class ShareListReceiveComponent {
         try {
             const listLabel = this.listName.trim() as ListLabel;
 
+            const selection = this.shareData()!.selection;
             const newList = this.store.addList(listLabel);
-            const slugs = this.shareData()?.slugs;
-            await Promise.all(
-                (slugs ?? []).map((slug) => this.listPokemonRepository.addSlugToList(newList, oldSlugToNew(slug))),
-            );
+
+            await this.listPokemonRepository.setSelection(newList, selection);
 
             this.toastService
-                .prepare('✓ Succès', `Liste "${newList}" créée avec ${slugs?.length} pokémons`)
+                .prepare('✓ Succès', `Liste "${listLabel}" créée avec ${Object.keys(selection).length} pokémons`)
                 .showSuccess();
-
             this.router.navigate(['/keep']);
         } catch (err) {
             this.error = 'Erreur lors de la création de la liste';

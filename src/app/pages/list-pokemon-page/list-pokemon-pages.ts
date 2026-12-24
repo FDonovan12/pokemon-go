@@ -52,15 +52,15 @@ export class ListPokemonPages {
     }
 
     shareList(): void {
-        const pokemons = this.store.selectedPokemonWantKeep().toList();
-        if (pokemons.length === 0) {
+        const selection = this.store.selection();
+        const count = Object.keys(selection).length;
+        if (count === 0) {
             this.toastService.prepare('❌ Erreur', 'Aucun pokémon sélectionné').showError();
             return;
         }
-
-        const shareUrl = this.shareListService.generateShareUrl(pokemons);
+        const shareUrl = this.shareListService.generateShareUrl(selection);
 
         this.clipboardService.copyToClipboard(shareUrl);
-        this.toastService.prepare('✓ Succès', `Lien copié! ${pokemons.length} pokémons à partager`).showSuccess();
+        this.toastService.prepare('✓ Succès', `Lien copié! ${count} pokémons à partager`).showSuccess();
     }
 }
