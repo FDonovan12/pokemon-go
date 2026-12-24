@@ -327,7 +327,7 @@ export class FilterService {
         // même comportement qu'avant : les listes supprimées sont ignorées
         const items = lists.items.filter((item) => this._listPokemonRepository.listExistsSync(item.key));
         const pokemonsLists = items.map((item) => {
-            const pokemons = this._listPokemonRepository.getPokemonsForListSync({ slug: item.key });
+            const pokemons = this._listPokemonRepository.getPokemonsForListSync({ slug: item.key }, item.color);
             return item.inverted ? this._pokemonRepository.getAllOtherPokemons(pokemons) : pokemons;
         });
 
