@@ -37,32 +37,70 @@ const initialState = {
 export const PVPRankStore = signalStore(
     { providedIn: 'root' },
     withState(initialState),
-    withProps((store) => ({
-        _customSearch: ((search, allPokemons) => {
-            const rank = Number(search);
-            if (Number.isNaN(rank)) return undefined;
-            const allRank = store.allRank();
-            const filtered = allPokemons.filter((p) => {
-                const r = allRank.get(p.slug);
-                if (!r) return false;
-                const bestRank = Math.min(
-                    r.super.normal ?? MAX_PVP_RANK,
-                    r.super.obscur ?? MAX_PVP_RANK,
-                    r.hyper.normal ?? MAX_PVP_RANK,
-                    r.hyper.obscur ?? MAX_PVP_RANK,
-                );
-                return bestRank <= rank;
-            });
-            return filtered;
-        }) satisfies CustomSearchResolver<Base>,
-    })),
-    withPokemonSearch<Base>(),
     withProps(() => ({
         _pokemonRepository: inject(PokemonRepository),
         _localStorageService: inject(LocalStorageService),
         _pvpRankRepository: inject(PvpRankRepository),
         _filterService: inject(FilterService),
     })),
+    withMethods((store) => ({
+        _getBadgePokemon(pokemon: Base) {
+            const getBadge = (stats: LeagueStats<IV>[], available: boolean): string | null => {
+                if (!available) return '❌';
+                const min = stats.reduce((min, stat) => Math.min(stat.attack, stat.defense, stat.stamina, min), 15);
+                if (min >= 15) return '⭐';
+                if (min >= 12) return '🍀';
+                if (min >= 10) return '⚔️';
+                if (min >= 5) return '🔄';
+                if (min >= 4) return '🌦️';
+                return null;
+            };
+            const data = store._pokemonRepository.rank1Pvp.get(pokemon.slug);
+            if (!data) return;
+            const isAvaible = store._pokemonRepository.getPokemonLeagueAvailability(pokemon);
+            return {
+                great: getBadge(data.super, isAvaible.super),
+                ultra: getBadge(data.hyper, isAvaible.hyper),
+            };
+        },
+    })),
+    withProps((store) => ({
+        _customSearch: ((search, allPokemons) => {
+            const matchRank = /^r(\d+)$/i.exec(search);
+            if (matchRank) {
+                const rank = Number(matchRank[1]);
+                if (Number.isNaN(rank)) return undefined;
+                const allRank = store.allRank();
+                const filtered = allPokemons.filter((p) => {
+                    const r = allRank.get(p.slug);
+                    if (!r) return false;
+                    const bestRank = Math.min(
+                        r.super.normal ?? MAX_PVP_RANK,
+                        r.super.obscur ?? MAX_PVP_RANK,
+                        r.hyper.normal ?? MAX_PVP_RANK,
+                        r.hyper.obscur ?? MAX_PVP_RANK,
+                    );
+                    return bestRank <= rank;
+                });
+                return filtered;
+            }
+
+            const keys = { parfait: '⭐', chanceux: '🍀', raid: '⚔️', echange: '🔄', meteo: '🌦️' };
+            const possibleKeyFilter = Object.keys(keys);
+            const matchKeyFilter = possibleKeyFilter.slugifyIncludes(search);
+            if (matchKeyFilter) {
+                const badgeToFind = keys[search as keyof typeof keys];
+                const filtered = allPokemons.filter((p) => {
+                    const currentBadge = store._getBadgePokemon(p);
+                    return currentBadge?.great === badgeToFind || currentBadge?.ultra === badgeToFind;
+                });
+                return filtered;
+            }
+
+            return undefined;
+        }) satisfies CustomSearchResolver<Base>,
+    })),
+    withPokemonSearch<Base>(),
     withProps((store) => ({
         limitFilterGeneral: localStorageSignal('LIMIT_FILTER_GENERAL_PVP_KEY', 1000),
         limitFilterPokemon: localStorageSignal('LIMIT_FILTER_POKEMON_PVP_KEY', 20),
@@ -184,25 +222,6 @@ export const PVPRankStore = signalStore(
         },
         isPokemonAvaible: (pokemon: Base) => {
             return store._pokemonRepository.getPokemonLeagueAvailability(pokemon);
-        },
-        _getBadgePokemon(pokemon: Base) {
-            const getBadge = (stats: LeagueStats<IV>[], available: boolean): string | null => {
-                if (!available) return '❌';
-                const min = stats.reduce((min, stat) => Math.min(stat.attack, stat.defense, stat.stamina, min), 15);
-                if (min >= 15) return '⭐';
-                if (min >= 12) return '🍀';
-                if (min >= 10) return '⚔️';
-                if (min >= 5) return '🔄';
-                if (min >= 4) return '🌦️';
-                return null;
-            };
-            const data = store._pokemonRepository.rank1Pvp.get(pokemon.slug);
-            if (!data) return;
-            const isAvaible = store._pokemonRepository.getPokemonLeagueAvailability(pokemon);
-            return {
-                great: getBadge(data.super, isAvaible.super),
-                ultra: getBadge(data.hyper, isAvaible.hyper),
-            };
         },
     })),
     withMethods((store) => ({
