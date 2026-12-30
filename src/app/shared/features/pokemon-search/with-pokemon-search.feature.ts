@@ -29,7 +29,10 @@ export function withPokemonSearch<T extends PokemonData>() {
 
                 const map = onlyThisGeneration.groupBy('family');
                 hasMemberInThisGeneration.map((pokemon) => map.ensureArray(pokemon.family).push(pokemon));
-                return map.toList('values').flat();
+                return map
+                    .toList('values')
+                    .map((family) => family.sortAsc('dexNumber')) // TODO Not sure if the sort is usefull for user
+                    .flat();
             }),
         })),
         withMethods((store) => ({

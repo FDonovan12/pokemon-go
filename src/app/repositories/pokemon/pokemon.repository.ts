@@ -50,6 +50,7 @@ export class PokemonRepository {
             defaultValue: [] as PokemonSetting[],
         },
     );
+
     allDifferentFormPokemonsSetting = resource({
         params: () => (isResolved(this.pokemonsSetting) ? this.pokemonsSetting.value() : undefined),
         loader: async ({ params: pokemons }) => {
@@ -92,6 +93,22 @@ export class PokemonRepository {
             return pokemons.map((form) => [form.base, ...form.different.map((d) => d.base), ...form.same]).flat();
         },
         defaultValue: [] as Base[],
+    });
+    readonly allForm = createLookup(this.allFormPokemonsSetting.value, (p) => p.slug);
+
+    readonly formsByKind = computed(() => {
+        const alternative: Base[] = [];
+        const costume: Base[] = [];
+        const visual: Base[] = [];
+
+        const dispatch = (pokemons: Base[], otherwise: Base[]) =>
+            pokemons.forEach((pokemon) => (pokemon.isCostume ? costume : otherwise).push(pokemon));
+
+        for (const { same, different } of this.pokemonsSetting.value()) {
+            dispatch(same, visual);
+            for (const group of different) dispatch([group.base, ...group.same], alternative);
+        }
+        return { alternative, costume, visual };
     });
 
     private cpMultiplierResource: HttpResourceRef<Record<string, number> | undefined> = httpResource(

@@ -80,24 +80,59 @@
         </button>
     </span>
 </div>
-<div class="brush">
-    <span>Sélectionner en :</span>
-    <button
-        type="button"
-        class="brush__btn green"
-        [attr.aria-pressed]="store.brush() === 'green'"
-        (click)="store.setBrush('green')"
-    >
-        Vert
-    </button>
-    <button
-        type="button"
-        class="brush__btn orange"
-        [attr.aria-pressed]="store.brush() === 'orange'"
-        (click)="store.setBrush('orange')"
-    >
-        Orange
-    </button>
+<div style="display: flex; flex-wrap: wrap">
+    <div class="brush">
+        <span>Sélectionner en :</span>
+        <button
+            type="button"
+            class="brush__btn green"
+            [attr.aria-pressed]="store.brush() === 'green'"
+            (click)="store.setBrush('green')"
+        >
+            Vert
+        </button>
+        <button
+            type="button"
+            class="brush__btn orange"
+            [attr.aria-pressed]="store.brush() === 'orange'"
+            (click)="store.setBrush('orange')"
+        >
+            Orange
+        </button>
+    </div>
+    <div class="shown-forms">
+        <span class="shown-forms__label">Afficher :</span>
+
+        <button
+            type="button"
+            class="shown-forms__btn"
+            [class.active]="store.shownForms().alternative"
+            [attr.aria-pressed]="store.shownForms().alternative"
+            (click)="store.toggleShownForm('alternative')"
+        >
+            Alternative
+        </button>
+
+        <button
+            type="button"
+            class="shown-forms__btn"
+            [class.active]="store.shownForms().visual"
+            [attr.aria-pressed]="store.shownForms().visual"
+            (click)="store.toggleShownForm('visual')"
+        >
+            Visual
+        </button>
+
+        <button
+            type="button"
+            class="shown-forms__btn"
+            [class.active]="store.shownForms().costume"
+            [attr.aria-pressed]="store.shownForms().costume"
+            (click)="store.toggleShownForm('costume')"
+        >
+            Costume
+        </button>
+    </div>
 </div>
 <app-pokemon-search></app-pokemon-search>
 
@@ -107,7 +142,7 @@
     <h2>Generation {{ store.generationSelected() }}</h2>
 }
 <div class="full-width">
-    @for (pokemon of store.filteredPokemons(); track pokemon.dexNumber) {
+    @for (pokemon of store.filteredPokemons(); track pokemon.slug) {
         @let color = store.selection()[pokemon.slug];
         <app-image-pokemon
             [pokemon]="pokemon"
@@ -127,7 +162,7 @@
         @if (store.actualListPokemonMap().has(generation) && store.actualListPokemonMap().get(generation)?.length !== 0) {
             <h3>Generation {{ generation }}</h3>
             <div class="full-width">
-                @for (pokemon of store.actualListPokemonMap().get(generation); track $index) {
+                @for (pokemon of store.actualListPokemonMap().get(generation); track pokemon.slug) {
                     <app-image-pokemon
                         [pokemon]="pokemon"
                         [height]="75"

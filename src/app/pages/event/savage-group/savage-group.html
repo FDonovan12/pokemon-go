@@ -1,4 +1,6 @@
-@if (group().title) {
+<!--  TODO currently use pokemonInterface and not Base -->
+
+<!-- @if (group().title) {
     <tr>
         <td colspan="50">
             <div style="display: flex; align-items: center; gap: 10px">
@@ -8,7 +10,7 @@
     </tr>
 }
 @if (viewTable()) {
-    <!-- <button (click)="this.store.changeSortImplementation()">Switch système de tri</button> -->
+    <button (click)="this.store.changeSortImplementation()">Switch système de tri</button>
     <button (click)="this.store.shuffleGroup()">Random</button>
     @for (savage of store.sortedGroup(); track $index) {
         <tr>
@@ -42,4 +44,4 @@
             }
         </tr>
     }
-}
+} -->

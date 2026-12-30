@@ -118,12 +118,12 @@ export class ListPokemonRepository {
     //     if (internal) return internal as Base[];
     //     return this._pokemonRepository.differentForm.getMany(this.getSlugsSync(entry));
     // }
-    getPokemonsForListSync(entry: ListRef, color?: ListColor): Base[] {
+    getPokemonsForListSync(entry: ListRef, color: ListColor): Base[] {
         const internal = this._internalListPokemonRepository.getPokemonsForInternalList(entry);
         if (internal) return internal as Base[];
         const selection = this.getSelectionSync(entry);
-        const slugs = this.getSlugsSync(entry).filter((slug) => !color || selection[slug] === color);
-        return this._pokemonRepository.differentForm.getMany(slugs);
+        const slugs = this.getSlugsSync(entry).filter((slug) => color === 'both' || selection[slug] === color);
+        return this._pokemonRepository.allForm.getMany(slugs);
     }
 
     listExistsSync(slug: string): boolean {
@@ -145,7 +145,7 @@ export class ListPokemonRepository {
 
     async getPokemonsForList(entry: ListRef): Promise<Base[]> {
         await this.whenReady();
-        return this.getPokemonsForListSync(entry);
+        return this.getPokemonsForListSync(entry, 'both');
     }
 
     async listExists(entry: { slug: string }): Promise<boolean> {

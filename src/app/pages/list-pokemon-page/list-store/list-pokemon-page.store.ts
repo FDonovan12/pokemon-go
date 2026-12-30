@@ -1,5 +1,5 @@
 import { computed, effect, inject, Injector, Signal, WritableSignal } from '@angular/core';
-import { LabelEntry, ListLabel, ListSlug } from '@entities/label';
+import { DEFAULT_SHOWN_FORMS, LabelEntry, ListLabel, ListSlug, ShownForms } from '@entities/label';
 import { Base } from '@entities/pokemon';
 import { patchState, signalStore, withComputed, withHooks, withMethods, withProps, withState } from '@ngrx/signals';
 import { ListColor } from '@repositories/filters-repository';
@@ -41,12 +41,19 @@ export const ListPokemonPageStore = signalStore(
     withComputed((store) => ({
         selectedListKey: computed(() => store.selectedListEntry().slug),
         filteredPokemons: computed(() => store.resultSelected()),
+        shownForms: computed((): ShownForms => ({ ...DEFAULT_SHOWN_FORMS, ...store.selectedListEntry().shownForms })),
     })),
     withComputed((store) => {
+        console.log('selection');
         const selection = computed(() => store._listPokemonRepository.getSelectionSync(store.selectedListEntry()));
         const selectedPokemonWantKeep = computed(
-            () => store._listPokemonRepository.getPokemonsForListSync(store.selectedListEntry()).toSet() as Set<Base>,
+            () =>
+                store._listPokemonRepository
+                    .getPokemonsForListSync(store.selectedListEntry(), 'both')
+                    .toSet() as Set<Base>,
         );
+        console.log(selection());
+        console.log(selectedPokemonWantKeep());
         const actualListPokemonMap = computed(() =>
             [...selectedPokemonWantKeep()]
                 .sortAsc((pokemon) => pokemon.dexNumber)
@@ -102,6 +109,16 @@ export const ListPokemonPageStore = signalStore(
                     .listEntries()
                     .map((entry) => (entry.slug === newSelectedEntry.slug ? newSelectedEntry : entry)),
                 selectedListEntry: newSelectedEntry,
+            });
+            store._persistListKeys();
+        },
+        toggleShownForm(kind: keyof ShownForms) {
+            const entry = store.selectedListEntry();
+            const shownForms = { ...DEFAULT_SHOWN_FORMS, ...entry.shownForms };
+            const updated: LabelEntry = { ...entry, shownForms: { ...shownForms, [kind]: !shownForms[kind] } };
+            patchState(store, {
+                listEntries: store.listEntries().map((e) => (e.slug === updated.slug ? updated : e)),
+                selectedListEntry: updated,
             });
             store._persistListKeys();
         },
@@ -203,10 +220,19 @@ export const ListPokemonPageStore = signalStore(
         async onInit() {
             const injector = inject(Injector);
             effect(() => {
-                const allPokemons = store._pokemonRepository.baseForm.getAll();
-                patchState(store, {
-                    _allPokemons: allPokemons,
-                });
+                const forms = store._pokemonRepository.formsByKind();
+                const shown = store.shownForms();
+                const selection = store.selection();
+
+                const visible = (kind: keyof ShownForms) =>
+                    shown[kind] ? forms[kind] : forms[kind].filter((pokemon) => selection[pokemon.slug]);
+                const all = [
+                    ...store._pokemonRepository.baseForm.getAll(),
+                    ...visible('alternative'),
+                    ...visible('costume'),
+                    ...visible('visual'),
+                ];
+                patchState(store, { _allPokemons: all.unique() });
             });
             // effect(store._persistListKeys);
 

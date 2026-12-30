@@ -25,6 +25,7 @@
     border-radius: 4px;
     cursor: pointer;
     opacity: 0.5;
+    font-weight: bold;
 
     &.green {
         background-color: #4caf50;
@@ -37,6 +38,46 @@
     &[aria-pressed='true'] {
         border-color: #111;
         opacity: 1;
-        font-weight: bold;
     }
+}
+
+.shown-forms {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.shown-forms__label {
+    margin-right: 4px;
+    font-size: 0.9rem;
+}
+
+.shown-forms__btn {
+    padding: 5px 6px;
+    border: 1px solid var(--border-color, #ccc);
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.6;
+    font-weight: 600;
+    transition:
+        background-color 150ms ease,
+        border-color 150ms ease,
+        opacity 150ms ease;
+}
+
+.shown-forms__btn:hover {
+    opacity: 0.85;
+}
+
+.shown-forms__btn.active {
+    background: var(--surface-2, #e8e8e8);
+    border-color: var(--primary-color, #777);
+    opacity: 1;
+}
+
+.shown-forms__btn:focus-visible {
+    outline: 2px solid var(--primary-color, #777);
+    outline-offset: 2px;
 }

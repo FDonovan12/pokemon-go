@@ -30,6 +30,12 @@ export interface Base {
     name: NamePokemon;
     generation: GenerationPokemon;
     slug: PokemonSlug;
+    names: Names;
+    speciesNames: Names;
+    variantNames?: Names;
+    hasOwnImage: boolean;
+    formOrder: number;
+    isBattleOnly: boolean;
     imageId: number;
     image: string;
     imageShiny: string;
@@ -121,6 +127,10 @@ export type DynamaxApiEntry = {
     name: NamePokemon;
     slug: PokemonSlug;
     dexNumber: number;
+    names: Names;
+    speciesNames: Names;
+    variantNames?: Names;
+    hasOwnImage: boolean;
     image: string;
     imageShiny: string;
     types: TypePokemon[];
@@ -220,6 +230,10 @@ export class Dynamax {
             dexNumber: base.dexNumber,
             image: base.image,
             imageShiny: base.imageShiny,
+            names: base.names,
+            speciesNames: base.speciesNames,
+            variantNames: base.variantNames,
+            hasOwnImage: base.hasOwnImage,
             types: base.types,
             quickMoves: quickMove.toObject((fastMove) => fastMove.movementId),
             family: base.family,
