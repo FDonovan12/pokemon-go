@@ -1,7 +1,7 @@
 import { computed } from '@angular/core';
 import { generationsPokemon, PokemonData } from '@entities/pokemon';
 import { patchState, signalStoreFeature, withComputed, withMethods, withState } from '@ngrx/signals';
-import { withPokemonTextSearch } from './with-pokemon-text-search.feature';
+import { sortByFamily, withPokemonTextSearch } from './with-pokemon-text-search.feature';
 
 const MAX_GENERATION = Math.max(...generationsPokemon);
 const MIN_GENERATION = Math.min(...generationsPokemon);
@@ -13,26 +13,18 @@ export function withPokemonSearch<T extends PokemonData>() {
         withComputed((store) => ({
             resultSelected: computed((): T[] => {
                 const search = store._debouncedSearch.value();
-                if (search && search.trim() !== '') return store.searchResults();
+                if (search && search.trim() !== '') return sortByFamily(store.searchResults());
 
                 const allPokemons = store._allPokemons() ?? ([] as T[]);
-                const onlyThisGeneration = allPokemons.filter(
-                    (pokemon) => pokemon.generation === store.generationSelected(),
+                const isInSelectedGeneration = (pokemon: T) => pokemon.generation === store.generationSelected();
+
+                const inGeneration = allPokemons.filter(isInSelectedGeneration);
+                const families = inGeneration.toSet('family');
+                const relatives = allPokemons.filter(
+                    (pokemon) => !isInSelectedGeneration(pokemon) && families.has(pokemon.family),
                 );
 
-                const hasMemberInThisGeneration = allPokemons
-                    .groupBy('family')
-                    .toList('values')
-                    .filter((family) => family.some((pokemon) => pokemon.generation === store.generationSelected()))
-                    .flat()
-                    .filter((pokemon) => pokemon.generation !== store.generationSelected());
-
-                const map = onlyThisGeneration.groupBy('family');
-                hasMemberInThisGeneration.map((pokemon) => map.ensureArray(pokemon.family).push(pokemon));
-                return map
-                    .toList('values')
-                    .map((family) => family.sortAsc('dexNumber')) // TODO Not sure if the sort is usefull for user
-                    .flat();
+                return sortByFamily([...inGeneration, ...relatives]);
             }),
         })),
         withMethods((store) => ({

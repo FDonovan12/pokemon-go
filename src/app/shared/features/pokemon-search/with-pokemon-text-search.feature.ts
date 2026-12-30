@@ -78,9 +78,7 @@ export function withPokemonTextSearch<T extends PokemonData>() {
                             new Map(terms.flatMap((term) => matchTerm(term, allPokemons)).map((p) => [p.slug, p])),
                     );
 
-                    return [...first.values()]
-                        .filter((p) => others.every((group) => group.has(p.slug)))
-                        .sortAsc((p) => p.dexNumber);
+                    return sortByFamily([...first.values()].filter((p) => others.every((group) => group.has(p.slug))));
                 }),
             };
         }),
@@ -90,3 +88,10 @@ export function withPokemonTextSearch<T extends PokemonData>() {
         })),
     );
 }
+
+export const sortByFamily = <T extends PokemonData>(pokemons: T[]): T[] =>
+    pokemons
+        .groupBy('family')
+        .toList('values')
+        .map((family) => family.sortAsc('dexNumber'))
+        .flat();

@@ -329,7 +329,7 @@ export class ListPokemonRepository {
 
     private async migrateLegacyRows(
         userId: string,
-        legacyRows: { listSlug: string; raw: string; slug: PokemonSlug }[],
+        legacyRows: { listSlug: string; raw: string; slug: PokemonSlug; color: ListColor }[],
     ): Promise<void> {
         const client = this._supabaseService.client;
         try {
@@ -338,6 +338,7 @@ export class ListPokemonRepository {
                 user_id: userId,
                 list_slug: row.listSlug,
                 slug_pokemon: row.slug,
+                color: row.color,
             }));
             const { error: upsertError } = await client.from('list_pokemons').upsert(newRows);
             if (upsertError) throw upsertError;

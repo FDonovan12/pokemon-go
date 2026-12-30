@@ -75,10 +75,11 @@ export const DynamaxStore = signalStore(
             viewMode: viewMode.asReadonly(),
             _bossSlug: bossSlug,
             bossSlug: bossSlug.asReadonly(),
-            _manuallyAddedDynamax: localStorageSignal('MANUALLY_ADDED_DYNAMAX_KEY', [] as Dynamax[], (list) =>
-                list
-                    .filter((raw) => raw.pokemon.quickMoves) // old entries without full moves
-                    .map((raw) => new Dynamax(raw.pokemon, raw.isManual)),
+            _manuallyAddedSlugs: localStorageSignal('MANUALLY_ADDED_DYNAMAX_KEY', [] as PokemonSlug[], (list) =>
+                // migre les anciennes entrées (objets complets) vers des slugs
+                (list as unknown as Array<PokemonSlug | { pokemon: { slug: PokemonSlug } }>).map((raw) =>
+                    typeof raw === 'string' ? raw : raw.pokemon.slug,
+                ),
             ),
             _typeEffectivenessService: inject(TypeEffectivenessService),
             _toastService: inject(ToastService),
@@ -91,10 +92,23 @@ export const DynamaxStore = signalStore(
 
     // Level 1: dynamax list and boss
     withComputed((store) => ({
-        _dynamaxList: computed(() => [
-            ...store._pokemonDynamaxRepository.finalDynamax(),
-            ...store._manuallyAddedDynamax(),
-        ]),
+        _dynamaxList: computed(() => {
+            const manuallyAddedDynamax = computed(() =>
+                store._pokemonRepository.allForm
+                    .getMany(store._manuallyAddedSlugs())
+                    .compact()
+                    .map((base) => {
+                        const moves = store._moveRepository.fastMove
+                            .getMany(base.quickMoves.concat(base.eliteQuickMove))
+                            .compact();
+
+                        return moves.length > 0 ? Dynamax.fromBase(base, moves) : undefined;
+                    })
+                    .compact(),
+            );
+
+            return [...store._pokemonDynamaxRepository.finalDynamax(), ...manuallyAddedDynamax()];
+        }),
         boss: computed((): Base | undefined => {
             const slug = store.bossSlug();
             return slug ? store._pokemonRepository.differentForm.get(slug) : undefined;
@@ -377,11 +391,10 @@ export const DynamaxStore = signalStore(
                 return;
             }
 
-            const dynamax = Dynamax.fromBase(base, moves);
-            store._manuallyAddedDynamax.update((previous) => [...previous, dynamax]);
+            store._manuallyAddedSlugs.update((previous) => [...previous, base.slug]);
         },
         removeManualDynamax(slug: PokemonSlug) {
-            store._manuallyAddedDynamax.update((previous) => previous.filter((d) => d.pokemon.slug !== slug));
+            store._manuallyAddedSlugs.update((previous) => previous.filter((pokemonSLug) => pokemonSLug !== slug));
         },
     })),
 );
